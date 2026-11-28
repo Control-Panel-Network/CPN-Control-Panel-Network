@@ -4,8 +4,9 @@ use crate::installer::AppState;
 use crate::mail_postfix_maps::owner_for_mail_domain;
 use crate::packages::{QuotaResource, require_quota};
 use crate::panel_hub_http::{
-    captured_session_exp, flash_messages, html_blocking, html_ok, html_ok_pop_flash,
-    login_redirect, panel_shell_blocking, redirect_flash, redirect_notice, require_panel_user,
+    authenticated_panel_shell, captured_session_exp, flash_messages, html_blocking, html_ok,
+    html_ok_pop_flash, login_redirect, panel_shell_blocking, redirect_flash, redirect_notice,
+    require_panel_user,
 };
 use crate::panel_hub_pages_email_auth::{
     email_bimi_page, email_mta_sts_page, push_bimi_cloudflare, push_mta_sts_cloudflare,
@@ -21,7 +22,6 @@ use crate::panel_hub_pages_webmail::{
 };
 use crate::panel_ops_email_acl::require_email_csrf;
 use crate::panel_ops_mail_extra::{add_forward_for, apply_forward_maps, remove_forward};
-use crate::panel_pages::panel_shell;
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ pub async fn email_create_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "email",
         "Create Email",
@@ -91,7 +91,7 @@ pub async fn email_forwarding_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "email",
         "Forwarding",
@@ -175,7 +175,7 @@ pub async fn email_catchall_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "email",
         "Catch-All",
@@ -225,7 +225,8 @@ pub async fn email_dkim_route(
     );
     html_ok_pop_flash(
         &http,
-        panel_shell(
+        authenticated_panel_shell(
+            &http,
             &user,
             "email",
             "DKIM Manager",
@@ -334,7 +335,7 @@ pub async fn email_delivery_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "email",
         "Email Delivery",
@@ -351,24 +352,27 @@ pub async fn email_mta_sts_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    // Unlock checks and panel_shell host probes must not pin an Actix worker (408 under load).
+    // Unlock checks and host probes must not pin an Actix worker (408 under load).
     let domain = query.get("domain").cloned().unwrap_or_default();
     let notice = query.get("notice").cloned();
     let error = query.get("error").cloned();
+    let session_exp = captured_session_exp(&http);
     html_blocking(move || {
         if !crate::panel_feature_gate::mta_sts_unlocked() {
-            return panel_shell(
+            return panel_shell_blocking(
                 &user,
                 "email",
                 "MTA-STS",
                 &crate::panel_feature_gate::email_auth_plugin_required_page("MTA-STS", "mtaSts"),
+                session_exp,
             );
         }
-        panel_shell(
+        panel_shell_blocking(
             &user,
             "email",
             "MTA-STS",
             &email_mta_sts_page(&domain, notice.as_deref(), error.as_deref()),
+            session_exp,
         )
     })
     .await
@@ -462,20 +466,23 @@ pub async fn email_bimi_route(
     let domain = query.get("domain").cloned().unwrap_or_default();
     let notice = query.get("notice").cloned();
     let error = query.get("error").cloned();
+    let session_exp = captured_session_exp(&http);
     html_blocking(move || {
         if !crate::panel_feature_gate::bimi_unlocked() {
-            return panel_shell(
+            return panel_shell_blocking(
                 &user,
                 "email",
                 "BIMI",
                 &crate::panel_feature_gate::email_auth_plugin_required_page("BIMI", "bimi"),
+                session_exp,
             );
         }
-        panel_shell(
+        panel_shell_blocking(
             &user,
             "email",
             "BIMI",
             &email_bimi_page(&domain, notice.as_deref(), error.as_deref()),
+            session_exp,
         )
     })
     .await

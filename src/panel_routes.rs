@@ -6,12 +6,12 @@ use crate::login_next::login_redirect;
 use crate::packages::require_site_create_allowed;
 use crate::panel_admin::is_panel_admin;
 use crate::panel_hub_http::{
-    captured_session_exp, html_blocking, html_blocking_shell_fn, panel_shell_blocking,
+    authenticated_panel_shell, captured_session_exp, html_blocking, html_blocking_shell_fn,
+    panel_shell_blocking,
 };
 use crate::panel_hub_pages_category_overviews::websites_hub_main;
 use crate::panel_hub_routes::{databases_hub_html, email_hub_html};
 use crate::panel_ops_ssl_origin_retry::spawn_origin_backup_pass;
-use crate::panel_pages::panel_shell;
 use crate::panel_plugin_settings::{
     plugin_dashboard_main, plugin_settings_main_with_tab, settings_from_form,
 };
@@ -160,7 +160,7 @@ pub async fn websites_create_page(
     };
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "websites",
         "Create Website",
@@ -224,7 +224,7 @@ pub async fn subdomains_create_page(
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
     let parent = query.get("parent").map(String::as_str);
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "websites",
         "Create Sub-domain",
@@ -598,8 +598,9 @@ pub async fn websites_manage(
                 let user_owned = user.clone();
                 let notice_owned = notice.map(str::to_string);
                 let error_owned = error.map(str::to_string);
+                let session_exp = captured_session_exp(&http);
                 return crate::panel_hub_http::html_blocking(move || {
-                    panel_shell(
+                    panel_shell_blocking(
                         &user_owned,
                         "websites",
                         &format!("Manage {}", site.domain),
@@ -610,11 +611,12 @@ pub async fn websites_manage(
                             notice_owned.as_deref(),
                             error_owned.as_deref(),
                         ),
+                        session_exp,
                     )
                 })
                 .await;
             }
-            html_ok(panel_shell(
+            html_ok(authenticated_panel_shell(&http,
                 &user,
                 "websites",
                 &format!("Manage {}", site.domain),
@@ -1074,7 +1076,7 @@ pub async fn plugins_page(
         && !query.contains_key("domain")
         && !query.contains_key("partial")
     {
-        return html_ok(panel_shell(
+        return html_ok(authenticated_panel_shell(&http,
             &user,
             "plugins",
             "Plugins",
@@ -1087,7 +1089,7 @@ pub async fn plugins_page(
     {
         "store".to_string()
     } else if query.get("view").map(String::as_str) == Some("overview") {
-        return html_ok(panel_shell(
+        return html_ok(authenticated_panel_shell(&http,
             &user,
             "plugins",
             "Plugins",
@@ -1153,7 +1155,7 @@ pub async fn plugins_page(
     if partial {
         return html_ok(body);
     }
-    html_ok(panel_shell(&user, "plugins", "Plugins", &body))
+    html_ok(authenticated_panel_shell(&http, &user, "plugins", "Plugins", &body))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -1917,7 +1919,7 @@ pub async fn plugins_settings_page(
     } else {
         "Plugin settings"
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         "plugins",
         title,
@@ -2036,7 +2038,7 @@ pub async fn plugins_dashboard_page(
     } else {
         format!("plugin-{domain}-{id}")
     };
-    html_ok(panel_shell(
+    html_ok(authenticated_panel_shell(&http,
         &user,
         &active,
         "Plugin dashboard",

@@ -13,9 +13,9 @@ use crate::account_security::{
 use crate::auth_pages::{mfa_enroll_cli_confirm_html, mfa_enroll_cli_invalid_html};
 use crate::installer::AppState;
 use crate::panel_hub_http::{
-    html_ok, login_redirect, redirect, require_panel_user, urlencoding_simple,
+    authenticated_panel_shell, html_ok, login_redirect, redirect, require_panel_user,
+    urlencoding_simple,
 };
-use crate::panel_pages::panel_shell;
 use crate::panel_session::{
     clear_mfa_pending_cookie_headers, create_session_token, issue_session_cookie_headers,
     request_auth_cookie_port, session_secret,
@@ -23,8 +23,14 @@ use crate::panel_session::{
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use std::sync::Arc;
 
-fn gate_shell(user: &str, title: &str, main: &str) -> HttpResponse {
-    html_ok(panel_shell(user, "account-security", title, main))
+fn gate_shell(http: &HttpRequest, user: &str, title: &str, main: &str) -> HttpResponse {
+    html_ok(authenticated_panel_shell(
+        http,
+        user,
+        "account-security",
+        title,
+        main,
+    ))
 }
 
 #[get("/account/security/change-password")]
@@ -43,6 +49,7 @@ pub async fn account_security_change_password_get(
         return redirect("/dashboard");
     }
     gate_shell(
+        &http,
         &user,
         "Change password",
         &change_password_gate_main(
@@ -76,6 +83,7 @@ pub async fn account_security_change_password_post(
     let confirm = form.password_confirm.trim();
     if password.is_empty() {
         return gate_shell(
+            &http,
             &user,
             "Change password",
             &change_password_gate_main(None, Some("Enter a new password.")),
@@ -83,6 +91,7 @@ pub async fn account_security_change_password_post(
     }
     if password != confirm {
         return gate_shell(
+            &http,
             &user,
             "Change password",
             &change_password_gate_main(None, Some("Passwords do not match.")),
@@ -96,6 +105,7 @@ pub async fn account_security_change_password_post(
             redirect("/dashboard")
         }
         Err(error) => gate_shell(
+            &http,
             &user,
             "Change password",
             &change_password_gate_main(None, Some(&error)),
@@ -239,6 +249,7 @@ pub async fn account_security_enroll_2fa_get(
         Err(_) => (None, None),
     };
     gate_shell(
+        &http,
         &user,
         "Enable 2FA",
         &enroll_mfa_gate_main(
@@ -317,6 +328,7 @@ pub async fn account_security_enroll_2fa_confirm(
                 Err(_) => (None, None),
             };
             gate_shell(
+                &http,
                 &user,
                 "Enable 2FA",
                 &enroll_mfa_gate_main(None, Some(&error), secret.as_deref(), qr.as_deref(), None),

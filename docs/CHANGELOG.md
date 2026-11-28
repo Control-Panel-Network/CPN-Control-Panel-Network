@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sidebar session countdown on legacy panel shells**: Routes that still called `panel_shell` without session expiry omitted the Session row under Uptime and disabled client-side expiry redirect. Settings (including Version Management), server/docker subpages, several email and website routes, and account security gates now use `authenticated_panel_shell` or `panel_shell_blocking` with captured session TTL.
+
 ## [1.4.14] - 28/11/2026
 
 Patch release after v1.4.13. Package host limits and panel resource reserve, tabbed System Processes Monitor with CPN usage, backup destinations (local, OneDrive, FTP, Dropbox) and email-aware backups, Docker list update checks, faster hub SPA navigation, passkey/session/sidebar UX, notifications Clear all and grey read styling, Version Management prerelease help, site Unix ownership and File Manager Fix permissions, plus webmail SELinux, rspamd Auth-Results, and MFA enroll-cli fixes.
