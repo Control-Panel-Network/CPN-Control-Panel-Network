@@ -70,7 +70,8 @@ pub async fn email_create_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "email",
         "Create Email",
@@ -91,7 +92,8 @@ pub async fn email_forwarding_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "email",
         "Forwarding",
@@ -175,7 +177,8 @@ pub async fn email_catchall_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "email",
         "Catch-All",
@@ -335,7 +338,8 @@ pub async fn email_delivery_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "email",
         "Email Delivery",

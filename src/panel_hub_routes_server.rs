@@ -63,7 +63,8 @@ pub async fn server_services_page(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Services Status",
@@ -84,7 +85,8 @@ pub async fn server_openlitespeed_page(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Open OLS",
@@ -218,7 +220,8 @@ pub async fn server_litespeed_enterprise_page(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Open OLSE",
@@ -252,7 +255,8 @@ pub async fn server_litespeed_page(
             .append_header(("Location", loc))
             .finish();
     }
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "LiteSpeed",
@@ -269,7 +273,8 @@ pub async fn server_litespeed_plans_page(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "LiteSpeed plans",
@@ -580,7 +585,8 @@ pub async fn server_php_tuning(http: HttpRequest, state: web::Data<Arc<AppState>
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "PHP Tuning",
@@ -598,7 +604,8 @@ pub async fn server_packages_page(
         return login_redirect(&http);
     };
     let q = query.get("q").map(String::as_str).unwrap_or("");
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Package Manager",
@@ -628,7 +635,8 @@ pub async fn docker_apps_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Docker Apps",
@@ -749,7 +757,8 @@ pub async fn server_docker_containers(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Containers",
@@ -765,7 +774,8 @@ pub async fn server_docker_images(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Docker Images",
@@ -802,7 +812,8 @@ pub async fn docker_home(
             .append_header(("Location", loc))
             .finish();
     }
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Docker",
@@ -854,7 +865,8 @@ pub async fn docker_create_route(
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
     let image = query.get("image").map(String::as_str);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Create Container",
@@ -881,7 +893,8 @@ pub async fn docker_images_route(
         match crate::panel_ops_docker_images::search_docker_hub(q) {
             Ok(h) => h,
             Err(e) => {
-                return html_ok(authenticated_panel_shell(&http,
+                return html_ok(authenticated_panel_shell(
+                    &http,
                     &user,
                     "server",
                     "Docker Images",
@@ -890,7 +903,8 @@ pub async fn docker_images_route(
             }
         }
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Docker Images",
@@ -917,7 +931,8 @@ pub async fn docker_logs_route(
     if name.is_empty() {
         return redirect_notice("/docker/list", None, Some("Missing container name."));
     }
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Container Logs",
@@ -986,7 +1001,8 @@ pub async fn docker_view_route(
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(200)
         .clamp(20, 500);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Container",
@@ -1045,7 +1061,8 @@ pub async fn docker_view_exec(
         Ok(s) => Some(s.as_str()),
         Err(e) => Some(e.as_str()),
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Container",
@@ -1277,7 +1294,8 @@ pub async fn docker_stacks_route(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "server",
         "Compose Stacks",
@@ -1495,7 +1513,8 @@ pub async fn settings_version_page(
         return login_redirect(&http);
     };
     let can_manage = is_panel_admin(&user);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "settings",
         "Version Management",
@@ -1518,7 +1537,8 @@ pub async fn settings_design_page(
         "installed" => "Installed themes",
         _ => "Design",
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "settings",
         title,
@@ -1537,7 +1557,8 @@ pub async fn settings_setup_page(
     };
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "settings",
         "Setup Wizard",
@@ -1642,7 +1663,8 @@ pub async fn settings_site_messages_page(
     if !is_panel_admin(&user) {
         return owner_only_html(&user, "settings", "Site messages");
     }
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "settings",
         "Site messages",
@@ -1785,7 +1807,8 @@ pub async fn settings_port_page(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "settings",
         "Change Port",

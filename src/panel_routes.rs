@@ -160,7 +160,8 @@ pub async fn websites_create_page(
     };
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "websites",
         "Create Website",
@@ -224,7 +225,8 @@ pub async fn subdomains_create_page(
     let notice = query.get("notice").map(String::as_str);
     let error = query.get("error").map(String::as_str);
     let parent = query.get("parent").map(String::as_str);
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "websites",
         "Create Sub-domain",
@@ -616,7 +618,8 @@ pub async fn websites_manage(
                 })
                 .await;
             }
-            html_ok(authenticated_panel_shell(&http,
+            html_ok(authenticated_panel_shell(
+                &http,
                 &user,
                 "websites",
                 &format!("Manage {}", site.domain),
@@ -1076,7 +1079,8 @@ pub async fn plugins_page(
         && !query.contains_key("domain")
         && !query.contains_key("partial")
     {
-        return html_ok(authenticated_panel_shell(&http,
+        return html_ok(authenticated_panel_shell(
+            &http,
             &user,
             "plugins",
             "Plugins",
@@ -1089,7 +1093,8 @@ pub async fn plugins_page(
     {
         "store".to_string()
     } else if query.get("view").map(String::as_str) == Some("overview") {
-        return html_ok(authenticated_panel_shell(&http,
+        return html_ok(authenticated_panel_shell(
+            &http,
             &user,
             "plugins",
             "Plugins",
@@ -1155,7 +1160,9 @@ pub async fn plugins_page(
     if partial {
         return html_ok(body);
     }
-    html_ok(authenticated_panel_shell(&http, &user, "plugins", "Plugins", &body))
+    html_ok(authenticated_panel_shell(
+        &http, &user, "plugins", "Plugins", &body,
+    ))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -1919,7 +1926,8 @@ pub async fn plugins_settings_page(
     } else {
         "Plugin settings"
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         "plugins",
         title,
@@ -2038,7 +2046,8 @@ pub async fn plugins_dashboard_page(
     } else {
         format!("plugin-{domain}-{id}")
     };
-    html_ok(authenticated_panel_shell(&http,
+    html_ok(authenticated_panel_shell(
+        &http,
         &user,
         &active,
         "Plugin dashboard",
