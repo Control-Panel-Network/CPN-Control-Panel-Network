@@ -303,14 +303,36 @@ pub fn subdomains_create_main(
     } else {
         ""
     };
+    let cf = cloudflare_configured();
+    let dns_mode = if cf {
+        r#"<p class="muted"><strong>DNS mode:</strong> Cloudflare connected. Website A/AAAA can sync; mail DNS only when Enable mail support is checked.</p>"#
+    } else {
+        r#"<p class="muted"><strong>DNS mode:</strong> Local DNS (Cloudflare not connected). Mail support still prepares local mail readiness when enabled.</p>"#
+    };
+    let mail_block = format!(
+        r#"<label style="display:flex;align-items:flex-start;gap:8px;margin-top:8px;">
+            <input type="checkbox" name="mail_support" value="1" style="margin-top:4px;" {disabled}>
+            <span><strong>Enable mail support</strong><br>
+            <span class="muted">Off by default. When off, CPN skips <code>mail.&lt;sub-domain&gt;</code> and related SPF/DKIM/DMARC Cloudflare records. Turn on later under Manage, or when creating a mailbox.</span></span>
+          </label>
+          <label for="mail_dns_mode" style="margin-top:10px;">Mail DNS mode</label>
+          <select id="mail_dns_mode" name="mail_dns_mode" {disabled}>
+            <option value="host" selected>Host mail (mail.&lt;domain&gt;)</option>
+            <option value="cloudflare_email_routing"{cf_disabled}>Cloudflare Email Routing</option>
+          </select>
+          <p class="muted">Host mail uses local Postfix/Dovecot. Email Routing publishes Cloudflare MX/SPF/DKIM instead (requires Cloudflare).</p>"#,
+        disabled = if parents.is_empty() { "disabled" } else { "" },
+        cf_disabled = if cf { "" } else { " disabled" },
+    );
     format!(
         r#"{heading}
       {ok}
       {err}
       <article class="section-card">
         <h2>Create Sub-domain</h2>
-        <p>Creates a nested site under an existing parent (for example <code>ai.newstargeted.com</code> under <code>newstargeted.com</code>).</p>
+        <p>Creates a nested site under an existing parent (for example <code>blog.example.com</code> under <code>example.com</code>).</p>
         <p class="muted"><a href="/subdomains">Back to sub-domain list</a> · <a href="/websites/list">Websites</a></p>
+        {dns_mode}
         {empty}
         <form method="post" action="/subdomains/create" class="stack-form" style="max-width:560px;">
           <label for="parent">Parent website</label>
@@ -322,6 +344,7 @@ pub fn subdomains_create_main(
           <p class="muted">Enter <code>blog</code> to create <code>blog.parent.com</code>. Parent must already exist.</p>
           {owner_html}
           {docroot_html}
+          {mail_block}
           <button type="submit" class="btn-primary" {disabled}>Create sub-domain</button>
         </form>
       </article>"#,
@@ -331,11 +354,13 @@ pub fn subdomains_create_main(
         ),
         ok = notice_block("ok", notice),
         err = notice_block("error", error),
+        dns_mode = dns_mode,
         empty = empty,
         options = options,
         disabled = if parents.is_empty() { "disabled" } else { "" },
         owner_html = owner_fields_html(username, admin),
         docroot_html = docroot_fields_html(admin),
+        mail_block = mail_block,
     )
 }
 

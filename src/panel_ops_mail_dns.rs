@@ -228,6 +228,48 @@ pub fn provision_mail_dns(domain: &str) -> Result<String, String> {
     Ok(format!("{local} {cf}"))
 }
 
+/// Remove CPN-managed host-mail DNS (`mail.<domain>` A, MX→mail, SPF/DKIM/DMARC we published).
+/// Does not delete unrelated Cloudflare records.
+pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, String> {
+    use crate::panel_ops_cloudflare::cloudflare_configured;
+    use crate::panel_ops_cloudflare_api::{delete_dns_record, list_dns_records};
+    use crate::panel_ops_dkim_keys::selector;
+
+    let domain = normalize_domain(domain_raw)?;
+    if !cloudflare_configured() {
+        return Ok(
+            "Cloudflare not configured; skipped remote host-mail DNS cleanup.".into(),
+        );
+    }
+    let existing = list_dns_records(&domain)?;
+    let mail_host = format!("mail.{domain}");
+    let dkim_name = format!("{sel}._domainkey.{domain}", sel = selector());
+    let dmarc_name = format!("_dmarc.{domain}");
+    let mut removed = 0usize;
+    for rec in existing {
+        let name = rec.name.trim_end_matches('.').to_ascii_lowercase();
+        let content = rec.content.trim().to_ascii_lowercase();
+        let rtype = rec.record_type.to_ascii_uppercase();
+        let is_mail_a = rtype == "A" && name == mail_host;
+        let is_mx_to_mail = rtype == "MX"
+            && name == domain
+            && content.trim_end_matches('.').eq_ignore_ascii_case(&mail_host);
+        let is_spf = rtype == "TXT" && name == domain && content.starts_with("v=spf1");
+        let is_dkim = rtype == "TXT" && name == dkim_name;
+        let is_dmarc = rtype == "TXT" && name == dmarc_name;
+        // Do not delete apex A (web). Only mail-specific rows.
+        if is_mail_a || is_mx_to_mail || is_spf || is_dkim || is_dmarc {
+            match delete_dns_record(&domain, &rec.id) {
+                Ok(_) => removed += 1,
+                Err(_) => {}
+            }
+        }
+    }
+    Ok(format!(
+        "Removed {removed} CPN-managed host-mail DNS record(s) for `{domain}`."
+    ))
+}
+
 /// Best-effort SPF/DKIM/DMARC for every known local-mail apex (Email Start / DKIM ensure).
 /// Never hard-fails the caller: each domain error becomes a warning line.
 pub fn provision_mail_dns_for_known_domains() -> String {

@@ -169,7 +169,8 @@ use cpn_installer::panel_routes::{
     plugins_settings_page, plugins_settings_save, plugins_uninstall, plugins_uninstall_cpn,
     plugins_uninstall_host, preview_content, preview_mode_page, site_preview_image,
     site_preview_refresh, subdomains_create, subdomains_create_page, subdomains_page,
-    websites_create, websites_create_page, websites_delete, websites_list_page, websites_manage,
+    websites_create, websites_create_page, websites_delete, websites_list_page, websites_mail_support,
+    websites_manage,
     websites_page, websites_prefs, websites_pretty_manage, websites_preview_prefs,
     websites_preview_redirect, websites_reset_placeholder, websites_resume, websites_suspend,
     websites_suspend_message, websites_suspend_message_restore,
@@ -1355,6 +1356,7 @@ async fn main() -> std::io::Result<()> {
             .service(websites_resume)
             .service(websites_suspend_message)
             .service(websites_suspend_message_restore)
+            .service(websites_mail_support)
             .service(websites_reset_placeholder)
             .service(websites_prefs)
             .service(websites_preview_prefs)

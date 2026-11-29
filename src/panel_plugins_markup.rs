@@ -437,6 +437,8 @@ mod store_target_tests {
             aliases: vec![],
             staging_of: None,
             unix_user: None,
+        mail_support: true,
+        mail_dns_mode: Default::default(),
         }];
         assert_eq!(resolve_store_target("", "Host", &sites), "host");
         assert_eq!(resolve_store_target("", "", &sites), "site");
