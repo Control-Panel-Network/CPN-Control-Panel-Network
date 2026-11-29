@@ -314,6 +314,15 @@ pub fn run_light_email_heal(context: &str) -> LightHealReport {
             .notes
             .push(format!("hosted mail maps sync ({context})"));
 
+        match crate::mail_accounts_import::import_legacy_mailboxes_into_registry() {
+            Ok(summary) => report
+                .notes
+                .push(crate::mail_accounts_import::format_import_summary(&summary)),
+            Err(e) => report
+                .notes
+                .push(format!("mail registry import warning: {e}")),
+        }
+
         match crate::mail_home_layout::migrate_legacy_top_level_homes(false) {
             Ok(mig) => {
                 report.notes.push(format!(

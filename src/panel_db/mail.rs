@@ -24,10 +24,16 @@ pub enum PassdbBackend {
 /// Which passdb the given `dovecot-sql.conf.ext` text points at.
 pub fn backend_of(conf: &str) -> PassdbBackend {
     let lower = conf.to_ascii_lowercase();
-    if lower.contains("dbname=cpn_mail") {
+    let queries_e_users = lower.contains(LEGACY_TABLE);
+    let queries_cpn_mailboxes = lower.contains("mailbox_auth") || lower.contains("from mailboxes");
+    // A host can keep Dovecot `dbname=cpn_mail` while password_query still reads `e_users`
+    // (table moved into that database). Treat that as classic passdb, not the new store.
+    if queries_cpn_mailboxes && !queries_e_users {
         PassdbBackend::CpnMail
-    } else if lower.contains(LEGACY_TABLE) {
+    } else if queries_e_users {
         PassdbBackend::Legacy
+    } else if lower.contains("dbname=cpn_mail") {
+        PassdbBackend::CpnMail
     } else {
         PassdbBackend::Other
     }
@@ -386,6 +392,19 @@ mod tests {
         assert_eq!(backend_of("dbname=cpn_mail user=x"), PassdbBackend::CpnMail);
         assert_eq!(backend_of("FROM e_users WHERE"), PassdbBackend::Legacy);
         assert_eq!(backend_of("passwd-file"), PassdbBackend::Other);
+        assert_eq!(
+            backend_of(
+                "connect = host=localhost dbname=cpn_mail user=u password=x\n\
+                 password_query = SELECT email as user, password FROM e_users WHERE email='%u';\n"
+            ),
+            PassdbBackend::Legacy
+        );
+        assert_eq!(
+            backend_of(
+                "dbname=cpn_mail\npassword_query = SELECT email AS user, password_hash AS password FROM mailbox_auth WHERE email='%u';\n"
+            ),
+            PassdbBackend::CpnMail
+        );
     }
 
     #[test]
