@@ -422,7 +422,10 @@ mod tests {
             source: "test",
         };
         let cnf = TempCnf::write(&login).expect("temp cnf");
-        assert!(cnf.path.is_file(), "defaults file must exist while guard lives");
+        assert!(
+            cnf.path.is_file(),
+            "defaults file must exist while guard lives"
+        );
         let path = cnf.path.clone();
         drop(cnf);
         assert!(!path.exists(), "defaults file removed on drop");
