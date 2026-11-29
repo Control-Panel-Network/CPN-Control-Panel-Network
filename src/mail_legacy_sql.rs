@@ -76,9 +76,7 @@ pub(crate) fn parse_dovecot_dbname(conf: &str) -> Option<String> {
 fn valid_schema_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn quote_schema(name: &str) -> Option<String> {

@@ -4,9 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn parses_sql_rows() {
-    let rows = parse_sql_mailbox_rows(
-        "info@example.com\texample.com\nabuse@example.com\texample.com\n",
-    );
+    let rows =
+        parse_sql_mailbox_rows("info@example.com\texample.com\nabuse@example.com\texample.com\n");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].email, "info@example.com");
     assert_eq!(rows[0].domain, "example.com");

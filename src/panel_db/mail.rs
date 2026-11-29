@@ -400,7 +400,9 @@ mod tests {
             PassdbBackend::Legacy
         );
         assert_eq!(
-            backend_of("dbname=cpn_mail\npassword_query = SELECT email AS user, password_hash AS password FROM mailbox_auth WHERE email='%u';\n"),
+            backend_of(
+                "dbname=cpn_mail\npassword_query = SELECT email AS user, password_hash AS password FROM mailbox_auth WHERE email='%u';\n"
+            ),
             PassdbBackend::CpnMail
         );
     }
