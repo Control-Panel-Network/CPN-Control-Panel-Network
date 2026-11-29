@@ -150,13 +150,21 @@ fn invoke_client(
     } else {
         Stdio::null()
     });
+    // Keep the temp defaults file alive until after the client exits. Dropping it
+    // before `output()` / `wait_with_output()` made MariaDB report
+    // "Could not open required defaults file".
+    let _defaults_guard;
     if login.needs_defaults_file() {
         let cnf = TempCnf::write(login)?;
         cmd.arg(format!("--defaults-extra-file={}", cnf.path.display()));
-    } else if let Some(user) = login.user.as_deref().filter(|u| !u.is_empty()) {
-        cmd.args(["-u", user]);
-        if let Some(host) = login.host.as_deref().filter(|h| !h.is_empty()) {
-            cmd.args(["-h", host]);
+        _defaults_guard = Some(cnf);
+    } else {
+        _defaults_guard = None;
+        if let Some(user) = login.user.as_deref().filter(|u| !u.is_empty()) {
+            cmd.args(["-u", user]);
+            if let Some(host) = login.host.as_deref().filter(|h| !h.is_empty()) {
+                cmd.args(["-h", host]);
+            }
         }
     }
     cmd.args(extra_args);
@@ -403,5 +411,23 @@ mod tests {
         assert!(!should_retry_auth(
             "ERROR 1146 (42S02): Table does not exist"
         ));
+    }
+
+    #[test]
+    fn temp_cnf_file_survives_until_drop() {
+        let login = MariaDbLogin {
+            user: Some("root".into()),
+            password: Some("TempProbeValue99".into()),
+            host: None,
+            source: "test",
+        };
+        let cnf = TempCnf::write(&login).expect("temp cnf");
+        assert!(
+            cnf.path.is_file(),
+            "defaults file must exist while guard lives"
+        );
+        let path = cnf.path.clone();
+        drop(cnf);
+        assert!(!path.exists(), "defaults file removed on drop");
     }
 }
