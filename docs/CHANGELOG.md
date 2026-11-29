@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Mailbox password change missed the live SQL passdb after upgrade**: Change Password and `cpn mail passwd` looked up classic `e_users` only in a historic schema name. After migrate/upgrade, Dovecot often keeps `password_query` on `e_users` while `dbname` is `cpn_mail` (or another schema), so the panel wrote the registry only and webmail IMAP auth stayed stale. Lookup now follows Dovecot `dbname=` / `information_schema`, upserts a missing row when the mailbox is in the panel registry, and light email heal imports classic mailboxes into the registry and live passdb. Dovecot configs that still query `e_users` are treated as classic passdb even when `dbname=cpn_mail`.
+
 - **Sidebar session countdown on legacy panel shells**: Routes that still called `panel_shell` without session expiry omitted the Session row under Uptime and disabled client-side expiry redirect. Settings (including Version Management), server/docker subpages, several email and website routes, and account security gates now use `authenticated_panel_shell` or `panel_shell_blocking` with captured session TTL.
 
 ## [1.4.14] - 28/11/2026
