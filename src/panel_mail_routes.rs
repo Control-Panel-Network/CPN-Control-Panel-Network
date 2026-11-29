@@ -296,6 +296,14 @@ pub async fn email_account_create(
     } else {
         user.clone()
     };
+    let mail_dns_note = domain_for_acl
+        .as_ref()
+        .and_then(|d| {
+            crate::site_mail_support::ensure_mail_support_for_mailbox_domain(d)
+                .ok()
+                .map(|s| format!(" {s}"))
+        })
+        .unwrap_or_default();
     match require_quota(&owner, QuotaResource::Emails)
         .and_then(|_| form.to_input())
         .and_then(create_account)
@@ -305,7 +313,10 @@ pub async fn email_account_create(
                 "Location",
                 email_redirect(
                     Some(&form.return_to),
-                    Some(&format!("Created mailbox {}", account.address)),
+                    Some(&format!(
+                        "Created mailbox {}{mail_dns_note}",
+                        account.address
+                    )),
                     None,
                 ),
             ))

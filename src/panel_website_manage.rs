@@ -175,6 +175,8 @@ mod tests {
             aliases: Vec::new(),
             staging_of: None,
             unix_user: None,
+            mail_support: true,
+            mail_dns_mode: Default::default(),
         }
     }
 

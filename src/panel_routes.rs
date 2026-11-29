@@ -346,6 +346,11 @@ pub struct SubdomainCreateForm {
     owner: String,
     #[serde(default)]
     docroot: String,
+    /// HTML checkbox: present when "Enable mail support" is checked.
+    #[serde(default)]
+    mail_support: Option<String>,
+    #[serde(default)]
+    mail_dns_mode: String,
 }
 
 #[post("/subdomains/create")]
@@ -429,6 +434,15 @@ pub async fn subdomains_create(
     if let Err(error) = require_site_create_allowed(&owner, &domain) {
         return create_redirect("/subdomains/create", "error", &error);
     }
+    let want_mail = form
+        .mail_support
+        .as_deref()
+        .map(|v| {
+            let v = v.trim();
+            v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+    let mail_mode = crate::sites::MailDnsMode::parse(&form.mail_dns_mode);
     let result = create_site_with_ssl(
         &domain,
         &owner,
@@ -451,6 +465,18 @@ pub async fn subdomains_create(
             if !report.warnings.is_empty() {
                 notice.push_str(" Warnings: ");
                 notice.push_str(&report.warnings.join(" | "));
+            }
+            if want_mail {
+                match crate::site_mail_support::enable_mail_support(&site.domain, Some(mail_mode)) {
+                    Ok(msg) => {
+                        notice.push(' ');
+                        notice.push_str(&msg);
+                    }
+                    Err(e) => {
+                        notice.push_str(" Mail support warning: ");
+                        notice.push_str(&e);
+                    }
+                }
             }
             create_redirect("/subdomains", "notice", &notice)
         }
@@ -765,6 +791,68 @@ pub async fn websites_suspend_message(
                     "/websites/manage?domain={}&tab=config&notice={}",
                     urlencoding_simple(&site.domain),
                     urlencoding_simple("Suspend message saved")
+                ),
+            ))
+            .finish(),
+        Err(error) => HttpResponse::SeeOther()
+            .append_header((
+                "Location",
+                format!(
+                    "/websites/manage?domain={}&tab=config&error={}",
+                    urlencoding_simple(form.domain.trim()),
+                    urlencoding_simple(&error)
+                ),
+            ))
+            .finish(),
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct SiteMailSupportForm {
+    domain: String,
+    #[serde(default)]
+    mail_support: Option<String>,
+    #[serde(default)]
+    mail_dns_mode: String,
+}
+
+#[post("/websites/mail-support")]
+pub async fn websites_mail_support(
+    http: HttpRequest,
+    state: web::Data<Arc<AppState>>,
+    form: web::Form<SiteMailSupportForm>,
+) -> HttpResponse {
+    let Some(user) = require_panel_user(&state, &http) else {
+        return login_redirect(&http);
+    };
+    if let Err(error) = require_manage_site(&user, &form.domain, SitePerm::Enable) {
+        return HttpResponse::SeeOther()
+            .append_header((
+                "Location",
+                format!("/websites/list?error={}", urlencoding_simple(&error)),
+            ))
+            .finish();
+    }
+    let enable = form
+        .mail_support
+        .as_deref()
+        .map(|v| {
+            let v = v.trim();
+            v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+    match crate::site_mail_support::apply_mail_support_form(
+        &form.domain,
+        enable,
+        &form.mail_dns_mode,
+    ) {
+        Ok(msg) => HttpResponse::SeeOther()
+            .append_header((
+                "Location",
+                format!(
+                    "/websites/manage?domain={}&tab=config&notice={}",
+                    urlencoding_simple(form.domain.trim()),
+                    urlencoding_simple(&msg)
                 ),
             ))
             .finish(),

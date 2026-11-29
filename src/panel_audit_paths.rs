@@ -141,6 +141,7 @@ pub fn action_for_path(path: &str) -> Option<&'static str> {
         "/websites/delete" => Some("website.delete"),
         "/websites/suspend" => Some("website.suspend"),
         "/websites/resume" => Some("website.resume"),
+        "/websites/mail-support" => Some("website.mail_support"),
         "/packages/create" => Some("hosting_package.create"),
         "/packages/delete" => Some("hosting_package.delete"),
         "/packages/edit" => Some("hosting_package.edit"),

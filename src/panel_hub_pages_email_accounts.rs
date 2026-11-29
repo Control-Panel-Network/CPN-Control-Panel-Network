@@ -2,7 +2,7 @@
 //! Create lives at `/email/create`. Soft-deleted restore is owner-only.
 
 use crate::account::{default_password_policy, password_policy_hint_html};
-use crate::mail_accounts::{MailAccountPublic, MailSmtpMode, list_accounts_public};
+use crate::mail_accounts::{MailAccountPublic, list_accounts_public};
 use crate::mail_accounts_lifecycle::{list_restorable_mailboxes, restore_days_remaining};
 use crate::panel_admin::is_panel_admin;
 use crate::panel_webmail::{webmail_label, webmail_open_path, webmail_ready};
@@ -140,7 +140,7 @@ fn mailbox_rows_html(accounts: &[MailAccountPublic]) -> String {
     let webmail_ready = webmail_ready() || crate::panel_webmail::sogo_is_active_webmail();
     let mut rows = String::from(
         r#"<div class="table-wrap"><table class="data-table"><thead><tr>
-<th align="left">Address</th><th align="left">SMTP</th><th align="left">Valid</th><th align="left">State</th><th align="left">Actions</th>
+<th align="left">Address</th><th align="left">Valid</th><th align="left">State</th><th align="left">Actions</th>
 </tr></thead><tbody>"#,
     );
     for acct in accounts {
@@ -150,10 +150,6 @@ fn mailbox_rows_html(accounts: &[MailAccountPublic]) -> String {
             .as_ref()
             .map(|e| format!(r#" <span class="muted">({})</span>"#, html_escape(e)))
             .unwrap_or_default();
-        let mode = match acct.smtp_mode {
-            MailSmtpMode::External => "external",
-            MailSmtpMode::PostfixLocal => "postfix_local",
-        };
         let open_webmail = if webmail_ready {
             if let Some(href) = webmail_href_for(&acct.address) {
                 format!(
@@ -190,15 +186,13 @@ fn mailbox_rows_html(accounts: &[MailAccountPublic]) -> String {
             addr = html_escape(&acct.address),
         );
         rows.push_str(&format!(
-            r#"<tr><td>{addr}<br><span class="muted">{domain}</span></td><td>{mode}: {summary}</td><td><strong>{valid}</strong>{err}</td><td>{state}</td><td style="white-space:normal;">{open}{modify}{toggle}{delete}</td></tr>"#,
+            r#"<tr><td>{addr}<br><span class="muted">{domain}</span></td><td><strong>{valid}</strong>{err}</td><td>{state}</td><td style="white-space:normal;">{open}{modify}{toggle}{delete}</td></tr>"#,
             addr = html_escape(&acct.address),
             domain = html_escape(if acct.domain.is_empty() {
                 "-"
             } else {
                 &acct.domain
             }),
-            mode = mode,
-            summary = html_escape(&acct.smtp_summary),
             valid = valid,
             err = err,
             state = if acct.enabled { "Enabled" } else { "Disabled" },
@@ -395,6 +389,8 @@ mod tests {
         assert!(!html.contains("name=\"smtp_mode\""));
         assert!(!html.contains("External SMTP"));
         assert!(!html.contains("name=\"smtp_host\""));
+        assert!(!html.contains(">SMTP</th>"));
+        assert!(!html.contains("postfix_local"));
         // Modify modal is always present; per-row Delete appears when mailboxes exist.
         assert!(html.contains("mailbox-modify-modal"));
         assert!(html.contains("/email/accounts/modify"));

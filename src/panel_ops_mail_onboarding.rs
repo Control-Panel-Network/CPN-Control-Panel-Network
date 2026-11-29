@@ -176,14 +176,50 @@ pub fn mail_client_fallback_domains() -> Vec<String> {
     out
 }
 
-/// Prefer mailbox domains; otherwise site/panel/onboarding apex defaults (never invent secrets).
-pub fn mail_client_display_domains(mailbox_addresses: &[String]) -> Vec<String> {
-    let from_mailboxes =
-        mail_client_domains_from_addresses(mailbox_addresses.iter().map(String::as_str));
-    if !from_mailboxes.is_empty() {
-        return from_mailboxes;
+/// Collapse a mailbox domain to its registered mail-identity apex (parent website).
+///
+/// Sub-domains map to the parent site. Provider-suffix apexes (for example
+/// `*.contaboserver.net`) stay themselves unless a single customer apex is also
+/// present among mailbox domains (then they fold into that apex for client guidance).
+pub fn mail_identity_apex(mailbox_domain: &str) -> String {
+    let mut current = mailbox_domain.trim().to_ascii_lowercase();
+    if !valid_display_domain(&current) {
+        return current;
     }
-    mail_client_fallback_domains()
+    while let Ok(Some(parent)) = crate::sites::resolve_parent_domain(&current) {
+        current = parent;
+    }
+    current
+}
+
+fn is_provider_hostname_apex(domain: &str) -> bool {
+    let domain = domain.trim().to_ascii_lowercase();
+    let suffix_labels = crate::sites::public_suffix_label_count(&domain);
+    let parts: Vec<&str> = domain.split('.').filter(|p| !p.is_empty()).collect();
+    // Multi-label public suffix + one registrable label ⇒ provider-style apex.
+    suffix_labels >= 2 && parts.len() == suffix_labels.saturating_add(1)
+}
+
+/// Prefer mailbox domains collapsed to mail-identity apex; otherwise site/panel defaults.
+pub fn mail_client_display_domains(mailbox_addresses: &[String]) -> Vec<String> {
+    let raw = mail_client_domains_from_addresses(mailbox_addresses.iter().map(String::as_str));
+    if raw.is_empty() {
+        return mail_client_fallback_domains();
+    }
+    let mut apexes: Vec<String> = Vec::new();
+    for domain in &raw {
+        push_unique_domain(&mut apexes, &mail_identity_apex(domain));
+    }
+    let customer: Vec<String> = apexes
+        .iter()
+        .filter(|d| !is_provider_hostname_apex(d))
+        .cloned()
+        .collect();
+    // When exactly one customer apex is present, fold provider hostname cards into it.
+    if customer.len() == 1 {
+        return customer;
+    }
+    apexes
 }
 
 /// Seed local mail onboarding hostname once as `mail.<apex>` (Host email / webmail install).
@@ -207,29 +243,40 @@ pub fn mail_client_server_host(domain: &str) -> String {
     if domain.is_empty() || domain == MAIL_CLIENT_PLACEHOLDER_DOMAIN {
         return MAIL_CLIENT_PLACEHOLDER_DOMAIN.into();
     }
+    let apex = mail_identity_apex(&domain);
+    // Cloudflare Email Routing: clients use destination/forwarding, not host IMAP.
+    if let Ok(site) = crate::sites::load_site(&apex)
+        && matches!(
+            site.mail_dns_mode,
+            crate::sites::MailDnsMode::CloudflareEmailRouting
+        )
+        && site.mail_support
+    {
+        return format!("cloudflare-email-routing:{apex}");
+    }
     let cfg = load_mail_onboarding();
     match cfg.mail_mode {
         MailMode::Local => {
             if !cfg.hostname.trim().is_empty() {
                 let host = cfg.hostname.trim().to_ascii_lowercase();
-                if host_matches_mailbox_domain(&host, &domain) {
+                if host_matches_mailbox_domain(&host, &apex) {
                     // Bare apex in onboarding still displays as mail.<apex> (MX convention).
-                    if host == domain {
-                        return preferred_mail_service_hostname(&domain);
+                    if host == apex {
+                        return preferred_mail_service_hostname(&apex);
                     }
                     return host;
                 }
             }
-            preferred_mail_service_hostname(&domain)
+            preferred_mail_service_hostname(&apex)
         }
         MailMode::External => {
             if !cfg.external_imap_host.trim().is_empty() {
                 let ext = cfg.external_imap_host.trim().to_ascii_lowercase();
-                if host_matches_mailbox_domain(&ext, &domain) {
+                if host_matches_mailbox_domain(&ext, &apex) {
                     return ext;
                 }
             }
-            preferred_mail_service_hostname(&domain)
+            preferred_mail_service_hostname(&apex)
         }
     }
 }
@@ -274,6 +321,41 @@ mod tests {
         let list =
             mail_client_domains_from_addresses(["a@example.com", "b@example.com", "c@other.test"]);
         assert_eq!(list, vec!["example.com", "other.test"]);
+    }
+
+    #[test]
+    fn display_domains_collapse_subdomains_to_apex() {
+        with_test_data_dir(|| {
+            use crate::sites::create_site;
+            create_site("example.com", "admin", None, None, None).unwrap();
+            create_site("api.example.com", "admin", None, None, None).unwrap();
+            create_site("blog.example.com", "admin", None, None, None).unwrap();
+            let domains = mail_client_display_domains(&[
+                "a@api.example.com".into(),
+                "b@blog.example.com".into(),
+                "c@example.com".into(),
+            ]);
+            assert_eq!(domains, vec!["example.com".to_string()]);
+            assert_eq!(
+                mail_client_server_host("api.example.com"),
+                "mail.example.com"
+            );
+        });
+    }
+
+    #[test]
+    fn provider_hostname_folds_when_single_customer_apex() {
+        with_test_data_dir(|| {
+            use crate::sites::create_site;
+            create_site("example.com", "admin", None, None, None).unwrap();
+            create_site("api.example.com", "admin", None, None, None).unwrap();
+            create_site("vmi999002.contaboserver.net", "admin", None, None, None).unwrap();
+            let domains = mail_client_display_domains(&[
+                "a@api.example.com".into(),
+                "b@vmi999002.contaboserver.net".into(),
+            ]);
+            assert_eq!(domains, vec!["example.com".to_string()]);
+        });
     }
 
     #[test]

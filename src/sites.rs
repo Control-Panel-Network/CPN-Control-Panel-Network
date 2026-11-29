@@ -39,7 +39,7 @@ use crate::panel_ops_ssl_provider::{
     SiteSslSettings, SslProvider, initial_provider_for_new_site, load_ssl_defaults,
 };
 
-const SCHEMA_VERSION: u32 = 6;
+const SCHEMA_VERSION: u32 = 7;
 
 /// Who last suspended the site (drives which suspend message is shown).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +49,47 @@ pub enum SuspendActor {
     Admin,
     /// Website owner (or non-admin grantee): use per-site message.
     Owner,
+}
+
+/// How mail-related DNS is published when mail support is enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MailDnsMode {
+    /// Local Postfix/Dovecot with `mail.<domain>` MX/A plus CPN SPF/DKIM/DMARC.
+    #[default]
+    Host,
+    /// Cloudflare Email Routing MX/SPF/DKIM (no host `mail.<domain>` MX fight).
+    CloudflareEmailRouting,
+}
+
+impl MailDnsMode {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "cloudflare_email_routing" | "cloudflare" | "routing" | "cf_routing" => {
+                Self::CloudflareEmailRouting
+            }
+            _ => Self::Host,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::CloudflareEmailRouting => "cloudflare_email_routing",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Host => "Host mail",
+            Self::CloudflareEmailRouting => "Cloudflare Email Routing",
+        }
+    }
+}
+
+/// Legacy site JSON without `mail_support` keeps mail on (prior always-on DNS).
+fn default_mail_support_on() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +131,13 @@ pub struct SiteRecord {
     /// Not the panel login; never `root`. Subdomains usually share the parent account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unix_user: Option<String>,
+    /// When false, skip mail DNS (SPF/DKIM/DMARC/`mail.<domain>`) for this site.
+    /// New sub-domains default off; apex sites default on. Missing legacy field → on.
+    #[serde(default = "default_mail_support_on")]
+    pub mail_support: bool,
+    /// Host mail vs Cloudflare Email Routing DNS plans when `mail_support` is on.
+    #[serde(default)]
+    pub mail_dns_mode: MailDnsMode,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -113,6 +161,8 @@ pub struct SiteModify {
     pub staging_of: Option<Option<String>>,
     /// Replace the website Unix account when `Some`.
     pub unix_user: Option<Option<String>>,
+    pub mail_support: Option<bool>,
+    pub mail_dns_mode: Option<MailDnsMode>,
 }
 
 fn sites_dir() -> PathBuf {
@@ -557,6 +607,8 @@ pub fn create_site_with_ssl(
     let now = now_unix();
     let provider = initial_provider_for_new_site(ssl_provider, parent_ssl);
     let _ = load_ssl_defaults(); // ensure defaults file convention is known
+    // Apex: mail on by default. New sub-domains: mail off unless caller enables later.
+    let mail_support = parent.is_none();
     let site = SiteRecord {
         schema_version: SCHEMA_VERSION,
         domain: domain.clone(),
@@ -583,6 +635,8 @@ pub fn create_site_with_ssl(
         } else {
             Some(unix_user)
         },
+        mail_support,
+        mail_dns_mode: MailDnsMode::Host,
     };
     persist_site(&path, &site)?;
     // Best-effort: create log files and wire OLS/nginx access/error log paths.
@@ -708,6 +762,12 @@ pub fn modify_site(domain_raw: &str, patch: SiteModify) -> Result<SiteRecord, St
         {
             return Err("Website Unix account cannot be root".into());
         }
+    }
+    if let Some(mail_support) = patch.mail_support {
+        site.mail_support = mail_support;
+    }
+    if let Some(mail_dns_mode) = patch.mail_dns_mode {
+        site.mail_dns_mode = mail_dns_mode;
     }
     if let Some(ssl) = patch.ssl {
         site.ssl = ssl;
