@@ -303,9 +303,8 @@ pub fn remove_cloudflare_email_routing_dns(domain_raw: &str) -> Result<String, S
         let is_cf_dkim =
             rec.record_type.eq_ignore_ascii_case("TXT") && name.starts_with("cf2024-1._domainkey.");
         if is_routing_mx || is_routing_spf || is_cf_dkim {
-            match delete_dns_record(&domain, &rec.id) {
-                Ok(_) => removed += 1,
-                Err(_) => {}
+            if delete_dns_record(&domain, &rec.id).is_ok() {
+                removed += 1;
             }
         }
     }

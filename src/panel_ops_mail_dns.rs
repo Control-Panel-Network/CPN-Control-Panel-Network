@@ -259,9 +259,8 @@ pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, Stri
         let is_dmarc = rtype == "TXT" && name == dmarc_name;
         // Do not delete apex A (web). Only mail-specific rows.
         if is_mail_a || is_mx_to_mail || is_spf || is_dkim || is_dmarc {
-            match delete_dns_record(&domain, &rec.id) {
-                Ok(_) => removed += 1,
-                Err(_) => {}
+            if delete_dns_record(&domain, &rec.id).is_ok() {
+                removed += 1;
             }
         }
     }

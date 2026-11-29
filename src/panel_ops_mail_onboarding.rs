@@ -186,11 +186,8 @@ pub fn mail_identity_apex(mailbox_domain: &str) -> String {
     if !valid_display_domain(&current) {
         return current;
     }
-    loop {
-        match crate::sites::resolve_parent_domain(&current) {
-            Ok(Some(parent)) => current = parent,
-            _ => break,
-        }
+    while let Ok(Some(parent)) = crate::sites::resolve_parent_domain(&current) {
+        current = parent;
     }
     current
 }
