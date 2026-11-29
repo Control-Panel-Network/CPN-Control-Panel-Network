@@ -44,18 +44,8 @@ fn routing_dns_from_api(domain: &str) -> Result<Vec<DnsRecordPlan>, String> {
     let records = result
         .as_array()
         .cloned()
-        .or_else(|| {
-            result
-                .get("records")
-                .and_then(|v| v.as_array())
-                .cloned()
-        })
-        .or_else(|| {
-            result
-                .get("result")
-                .and_then(|v| v.as_array())
-                .cloned()
-        })
+        .or_else(|| result.get("records").and_then(|v| v.as_array()).cloned())
+        .or_else(|| result.get("result").and_then(|v| v.as_array()).cloned())
         .unwrap_or_default();
     for item in records {
         if let Some(plan) = plan_from_cf_routing_item(domain, &item) {
@@ -225,9 +215,7 @@ fn parse_mx_content(content: &str) -> (u16, String) {
 pub fn provision_cloudflare_email_routing(domain_raw: &str) -> Result<String, String> {
     let domain = normalize_domain(domain_raw)?;
     if !cloudflare_configured() {
-        return Ok(
-            "Cloudflare not configured; skipped Email Routing DNS sync.".into(),
-        );
+        return Ok("Cloudflare not configured; skipped Email Routing DNS sync.".into());
     }
     let api_note = try_enable_routing_api(&domain);
     let plans = match routing_dns_from_api(&domain) {
@@ -240,7 +228,11 @@ pub fn provision_cloudflare_email_routing(domain_raw: &str) -> Result<String, St
             "MX" => {
                 let (priority, target) = parse_mx_content(&plan.content);
                 // Fallback plans embed priority in content; API plans may use separate field.
-                let priority = if plan.content.chars().next().is_some_and(|c| c.is_ascii_digit())
+                let priority = if plan
+                    .content
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit())
                     && plan.content.contains(' ')
                 {
                     priority
@@ -268,7 +260,10 @@ pub fn provision_cloudflare_email_routing(domain_raw: &str) -> Result<String, St
         }
     }
     // Ensure SPF fallback exists even when API only returned MX/DKIM.
-    if !plans.iter().any(|p| p.content.contains("_spf.mx.cloudflare.net")) {
+    if !plans
+        .iter()
+        .any(|p| p.content.contains("_spf.mx.cloudflare.net"))
+    {
         messages.push(upsert_txt(
             &domain,
             &domain,
@@ -305,8 +300,8 @@ pub fn remove_cloudflare_email_routing_dns(domain_raw: &str) -> Result<String, S
         let is_routing_spf = rec.record_type.eq_ignore_ascii_case("TXT")
             && name == domain
             && content.contains("include:_spf.mx.cloudflare.net");
-        let is_cf_dkim = rec.record_type.eq_ignore_ascii_case("TXT")
-            && name.starts_with("cf2024-1._domainkey.");
+        let is_cf_dkim =
+            rec.record_type.eq_ignore_ascii_case("TXT") && name.starts_with("cf2024-1._domainkey.");
         if is_routing_mx || is_routing_spf || is_cf_dkim {
             match delete_dns_record(&domain, &rec.id) {
                 Ok(_) => removed += 1,
@@ -326,12 +321,16 @@ mod tests {
     #[test]
     fn fallback_plans_match_onboarding_shape() {
         let plans = cloudflare_email_routing_fallback_plans("example.com");
-        assert!(plans.iter().any(|p| {
-            p.record_type == "MX" && p.content.contains("route1.mx.cloudflare.net")
-        }));
-        assert!(plans.iter().any(|p| {
-            p.record_type == "MX" && p.content.contains("route3.mx.cloudflare.net")
-        }));
+        assert!(
+            plans.iter().any(|p| {
+                p.record_type == "MX" && p.content.contains("route1.mx.cloudflare.net")
+            })
+        );
+        assert!(
+            plans.iter().any(|p| {
+                p.record_type == "MX" && p.content.contains("route3.mx.cloudflare.net")
+            })
+        );
         assert!(plans.iter().any(|p| {
             p.record_type == "TXT" && p.content.contains("include:_spf.mx.cloudflare.net")
         }));

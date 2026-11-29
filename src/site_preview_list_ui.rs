@@ -195,8 +195,8 @@ mod tests {
                 aliases: Vec::new(),
                 staging_of: None,
                 unix_user: None,
-            mail_support: true,
-            mail_dns_mode: Default::default(),
+                mail_support: true,
+                mail_dns_mode: Default::default(),
             };
             let html = manage_overview_preview(&site);
             assert!(html.contains("7 days"));
@@ -227,8 +227,8 @@ mod tests {
                 aliases: Vec::new(),
                 staging_of: None,
                 unix_user: None,
-            mail_support: true,
-            mail_dns_mode: Default::default(),
+                mail_support: true,
+                mail_dns_mode: Default::default(),
             };
             let html = site_preview_cards(
                 &[site],

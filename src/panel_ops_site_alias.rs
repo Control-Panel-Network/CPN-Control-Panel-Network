@@ -434,8 +434,8 @@ mod tests {
             aliases: vec!["www.example.com".into(), "cdn.example.com".into()],
             staging_of: None,
             unix_user: None,
-        mail_support: true,
-        mail_dns_mode: Default::default(),
+            mail_support: true,
+            mail_dns_mode: Default::default(),
         };
         let csv = hostnames_csv(&site);
         assert!(csv.contains("example.com"));

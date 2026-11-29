@@ -201,8 +201,8 @@ mod tests {
             aliases: vec!["www.cpn-lab-test.example".into()],
             staging_of: None,
             unix_user: None,
-        mail_support: true,
-        mail_dns_mode: Default::default(),
+            mail_support: true,
+            mail_dns_mode: Default::default(),
         }
     }
 

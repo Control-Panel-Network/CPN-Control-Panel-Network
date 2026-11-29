@@ -237,9 +237,7 @@ pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, Stri
 
     let domain = normalize_domain(domain_raw)?;
     if !cloudflare_configured() {
-        return Ok(
-            "Cloudflare not configured; skipped remote host-mail DNS cleanup.".into(),
-        );
+        return Ok("Cloudflare not configured; skipped remote host-mail DNS cleanup.".into());
     }
     let existing = list_dns_records(&domain)?;
     let mail_host = format!("mail.{domain}");
@@ -253,7 +251,9 @@ pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, Stri
         let is_mail_a = rtype == "A" && name == mail_host;
         let is_mx_to_mail = rtype == "MX"
             && name == domain
-            && content.trim_end_matches('.').eq_ignore_ascii_case(&mail_host);
+            && content
+                .trim_end_matches('.')
+                .eq_ignore_ascii_case(&mail_host);
         let is_spf = rtype == "TXT" && name == domain && content.starts_with("v=spf1");
         let is_dkim = rtype == "TXT" && name == dkim_name;
         let is_dmarc = rtype == "TXT" && name == dmarc_name;

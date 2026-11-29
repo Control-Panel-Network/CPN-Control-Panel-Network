@@ -467,8 +467,7 @@ pub async fn subdomains_create(
                 notice.push_str(&report.warnings.join(" | "));
             }
             if want_mail {
-                match crate::site_mail_support::enable_mail_support(&site.domain, Some(mail_mode))
-                {
+                match crate::site_mail_support::enable_mail_support(&site.domain, Some(mail_mode)) {
                     Ok(msg) => {
                         notice.push(' ');
                         notice.push_str(&msg);

@@ -222,10 +222,7 @@ pub fn tab_config(site: &SiteRecord) -> String {
         doc = html_escape(&site.docroot),
     );
 
-    let is_sub = resolve_parent_domain(&site.domain)
-        .ok()
-        .flatten()
-        .is_some();
+    let is_sub = resolve_parent_domain(&site.domain).ok().flatten().is_some();
     let cf = crate::panel_ops_cloudflare::cloudflare_configured();
     let mail_checked = if site.mail_support { " checked" } else { "" };
     let host_sel = if matches!(site.mail_dns_mode, crate::sites::MailDnsMode::Host) {
@@ -373,8 +370,8 @@ mod tests {
             aliases: Vec::new(),
             staging_of: None,
             unix_user: None,
-        mail_support: true,
-        mail_dns_mode: Default::default(),
+            mail_support: true,
+            mail_dns_mode: Default::default(),
         }
     }
 

@@ -12,16 +12,11 @@ use crate::sites::{MailDnsMode, SiteModify, load_site, modify_site, normalize_do
 
 /// True when this site should receive mail DNS / default mailbox provisioning.
 pub fn site_mail_enabled(domain: &str) -> bool {
-    load_site(domain)
-        .map(|s| s.mail_support)
-        .unwrap_or(true)
+    load_site(domain).map(|s| s.mail_support).unwrap_or(true)
 }
 
 /// Enable mail support and sync DNS for the chosen mode (idempotent).
-pub fn enable_mail_support(
-    domain_raw: &str,
-    mode: Option<MailDnsMode>,
-) -> Result<String, String> {
+pub fn enable_mail_support(domain_raw: &str, mode: Option<MailDnsMode>) -> Result<String, String> {
     let domain = normalize_domain(domain_raw)?;
     let existing = load_site(&domain)?;
     let mode = mode.unwrap_or(existing.mail_dns_mode);
@@ -88,9 +83,7 @@ pub fn disable_mail_support(domain_raw: &str) -> Result<String, String> {
             ..SiteModify::default()
         },
     )?;
-    Ok(format!(
-        "Mail support disabled for `{domain}`. {cleanup}"
-    ))
+    Ok(format!("Mail support disabled for `{domain}`. {cleanup}"))
 }
 
 /// Apply mail DNS mode change while mail support stays on.

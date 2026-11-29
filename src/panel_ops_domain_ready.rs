@@ -53,9 +53,7 @@ pub fn after_site_created(domain_raw: &str) -> DomainReadyReport {
 
         let onboarding = load_mail_onboarding();
         let without_mail = onboarding.without_mail_domain || onboarding.skip_rdns;
-        let site_mail_on = load_site(&domain)
-            .map(|s| s.mail_support)
-            .unwrap_or(true);
+        let site_mail_on = load_site(&domain).map(|s| s.mail_support).unwrap_or(true);
         let mail_dns_mode = load_site(&domain)
             .map(|s| s.mail_dns_mode)
             .unwrap_or_default();
