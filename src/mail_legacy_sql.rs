@@ -50,8 +50,79 @@ fn dovecot_sql_uses_e_users() -> bool {
     lower.contains("mysql") || lower.contains("mariadb")
 }
 
+/// `dbname=` from Dovecot SQL `connect =` (live passdb is often not the historic schema name).
+pub(crate) fn parse_dovecot_dbname(conf: &str) -> Option<String> {
+    for raw_line in conf.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        for token in line.split_whitespace() {
+            let Some((key, value)) = token.split_once('=') else {
+                continue;
+            };
+            if !key.eq_ignore_ascii_case("dbname") {
+                continue;
+            }
+            let name = value.trim_matches(|c| c == '"' || c == '\'');
+            if valid_schema_name(name) {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn valid_schema_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn quote_schema(name: &str) -> Option<String> {
+    if valid_schema_name(name) {
+        Some(format!("`{name}`"))
+    } else {
+        None
+    }
+}
+
+fn e_users_table_sql(schema: &str) -> Option<String> {
+    Some(format!("{}.e_users", quote_schema(schema)?))
+}
+
+fn detect_e_users_schema() -> Option<String> {
+    if let Ok(raw) = fs::read_to_string(DOVECOT_SQL_CONF)
+        && raw.to_ascii_lowercase().contains("e_users")
+        && let Some(db) = parse_dovecot_dbname(&raw)
+    {
+        return Some(db);
+    }
+    schema_from_information_schema()
+}
+
+fn schema_from_information_schema() -> Option<String> {
+    let output = run_local_mariadb(&[
+        "-N",
+        "-e",
+        "SELECT table_schema FROM information_schema.tables \
+         WHERE table_name = 'e_users' \
+         AND table_schema NOT IN ('mysql','information_schema','performance_schema','sys') \
+         ORDER BY table_schema LIMIT 1",
+    ])
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    valid_schema_name(&name).then_some(name)
+}
+
 fn e_users_table_reachable() -> bool {
-    run_local_mariadb(&["-N", "-e", "SELECT 1 FROM cyberpanel.e_users LIMIT 1"])
+    let Some(table) = detect_e_users_schema().and_then(|s| e_users_table_sql(&s)) else {
+        return false;
+    };
+    run_local_mariadb(&["-N", "-e", &format!("SELECT 1 FROM {table} LIMIT 1")])
         .map(|o| o.status.success())
         .unwrap_or(false)
 }
@@ -74,10 +145,13 @@ pub fn list_legacy_mailboxes() -> Vec<LegacyMailbox> {
 }
 
 fn list_from_sql() -> Vec<LegacyMailbox> {
+    let Some(table) = detect_e_users_schema().and_then(|s| e_users_table_sql(&s)) else {
+        return Vec::new();
+    };
     let output = run_local_mariadb(&[
         "-N",
         "-e",
-        "SELECT email, emailOwner_id FROM cyberpanel.e_users ORDER BY email",
+        &format!("SELECT email, emailOwner_id FROM {table} ORDER BY email"),
     ]);
     let Ok(output) = output else {
         return Vec::new();
@@ -204,6 +278,40 @@ pub fn legacy_mailbox_known(email: &str) -> bool {
         .any(|m| m.email.eq_ignore_ascii_case(&email))
 }
 
+pub(crate) fn e_users_has_row_sql(table: &str, email: &str) -> String {
+    format!(
+        "SELECT 1 FROM {table} WHERE LOWER(email)='{}' LIMIT 1",
+        escape_sql(email)
+    )
+}
+
+pub(crate) fn e_users_upsert_sql(
+    table: &str,
+    email: &str,
+    hash: &str,
+    mail: &str,
+    owner: &str,
+) -> String {
+    format!(
+        "INSERT INTO {table} (email, password, mail, DiskUsage, emailOwner_id) \
+         VALUES ('{email}', '{hash}', '{mail}', '0', '{owner}') \
+         ON DUPLICATE KEY UPDATE password=VALUES(password)",
+        email = escape_sql(email),
+        hash = escape_sql(hash),
+        mail = escape_sql(mail),
+        owner = escape_sql(owner),
+    )
+}
+
+fn default_vmail_location(email: &str) -> String {
+    match email.split_once('@') {
+        Some((local, domain)) => {
+            format!("maildir:/home/vmail/{domain}/{local}/Maildir")
+        }
+        None => format!("maildir:/home/vmail/{email}/Maildir"),
+    }
+}
+
 /// Best-effort probe for a row in the virtual-mail SQL table (no error when SQL is absent).
 pub fn virtual_sql_has_mailbox(email: &str) -> Result<bool, String> {
     if !virtual_sql_mail_active() {
@@ -213,8 +321,10 @@ pub fn virtual_sql_has_mailbox(email: &str) -> Result<bool, String> {
     if !valid_email(&email) {
         return Err("Mailbox address is invalid".into());
     }
-    let email_sql = escape_sql(&email);
-    let sql = format!("SELECT 1 FROM cyberpanel.e_users WHERE email='{email_sql}' LIMIT 1");
+    let Some(table) = detect_e_users_schema().and_then(|s| e_users_table_sql(&s)) else {
+        return Ok(false);
+    };
+    let sql = e_users_has_row_sql(&table, &email);
     let output = run_local_mariadb(&["-N", "-e", &sql])
         .map_err(|e| format!("Could not query virtual-mail SQL: {e}"))?;
     if !output.status.success() {
@@ -224,7 +334,7 @@ pub fn virtual_sql_has_mailbox(email: &str) -> Result<bool, String> {
     Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
 }
 
-/// Hash `password` and store it in `cyberpanel.e_users` when that table exists.
+/// Hash `password` and store it in the live `e_users` table when that table exists.
 pub fn sync_password_to_virtual_sql(email: &str, password: &str) -> Result<String, String> {
     if !virtual_sql_mail_active() {
         return Ok("legacy virtual-mail SQL not active; skipped".into());
@@ -237,11 +347,17 @@ pub fn sync_password_to_virtual_sql(email: &str, password: &str) -> Result<Strin
         return Err("Mailbox password must be at least 8 characters".into());
     }
     let cpn_mail = crate::panel_db::mail_ops::provisioned();
-    let in_legacy = virtual_sql_has_mailbox(&email).unwrap_or(false);
-    if !in_legacy && !cpn_mail {
-        return Err(format!(
-            "Mailbox `{email}` was not found in virtual-mail SQL (`e_users`)"
-        ));
+    let table = detect_e_users_schema().and_then(|s| e_users_table_sql(&s));
+    let in_legacy = if table.is_some() {
+        virtual_sql_has_mailbox(&email).unwrap_or(false)
+    } else {
+        false
+    };
+    if table.is_none() && !cpn_mail {
+        return Err(
+            "Classic mail passdb (`e_users`) was not found; Dovecot SQL auth was not updated"
+                .into(),
+        );
     }
     let hash = doveadm_blf_crypt(password)?;
     // Keep `cpn_mail` in step with the classic table (dual-write), or be the only
@@ -249,16 +365,20 @@ pub fn sync_password_to_virtual_sql(email: &str, password: &str) -> Result<Strin
     if cpn_mail {
         crate::panel_db::mail_ops::set_password_hash(&email, &hash)
             .map_err(|e| format!("Could not update cpn_mail password: {e}"))?;
-        if !in_legacy {
+        if table.is_none() {
             return Ok(format!(
                 "Updated cpn_mail password for `{email}` (Dovecot/webmail auth store)."
             ));
         }
     }
-    let email_sql = escape_sql(&email);
-    let hash_sql = escape_sql(&hash);
-    let sql =
-        format!("UPDATE cyberpanel.e_users SET password='{hash_sql}' WHERE email='{email_sql}'");
+    let Some(table) = table else {
+        return Ok(format!(
+            "Updated cpn_mail password for `{email}` (Dovecot/webmail auth store)."
+        ));
+    };
+    let domain = domain_of(&email).unwrap_or_default();
+    let mail = default_vmail_location(&email);
+    let sql = e_users_upsert_sql(&table, &email, &hash, &mail, &domain);
     let output = run_local_mariadb(&["-e", &sql])
         .map_err(|e| format!("Could not update virtual-mail SQL password: {e}"))?;
     if !output.status.success() {
@@ -268,8 +388,9 @@ pub fn sync_password_to_virtual_sql(email: &str, password: &str) -> Result<Strin
             err.trim()
         ));
     }
+    let action = if in_legacy { "Updated" } else { "Created" };
     Ok(format!(
-        "Updated virtual-mail SQL password for `{email}` (Dovecot/webmail auth store)."
+        "{action} virtual-mail SQL password for `{email}` (Dovecot/webmail auth store)."
     ))
 }
 
@@ -297,54 +418,5 @@ fn escape_sql(value: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn parses_sql_rows() {
-        let rows = parse_sql_mailbox_rows(
-            "info@example.com\texample.com\nabuse@example.com\texample.com\n",
-        );
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].email, "info@example.com");
-        assert_eq!(rows[0].domain, "example.com");
-    }
-
-    #[test]
-    fn rejects_invalid_emails() {
-        assert!(normalize_mailbox("not-an-email", "example.com").is_none());
-        assert!(normalize_mailbox("a@b.com", "b.com").is_some());
-    }
-
-    #[test]
-    fn lists_vmail_layout() {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("cpn-vmail-{stamp}"));
-        let mailbox = root.join("example.com").join("info").join("Maildir");
-        fs::create_dir_all(&mailbox).unwrap();
-        let rows = list_from_vmail(&root);
-        let _ = fs::remove_dir_all(&root);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].email, "info@example.com");
-    }
-
-    #[test]
-    fn short_login_pref_is_inverse_of_sql_active_on_windows() {
-        #[cfg(windows)]
-        {
-            assert!(!virtual_sql_mail_active());
-            assert!(prefer_webmail_short_login());
-        }
-    }
-
-    #[test]
-    fn operator_copy_avoids_classic_brand_token() {
-        let msg = "Updated virtual-mail SQL password for `a@b.com` (Dovecot/webmail auth store).";
-        assert!(!msg.to_ascii_lowercase().contains("cyberpanel"));
-    }
-}
+#[path = "mail_legacy_sql_tests.rs"]
+mod tests;
