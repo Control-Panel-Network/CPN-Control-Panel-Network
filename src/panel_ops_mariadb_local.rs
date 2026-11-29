@@ -55,9 +55,12 @@ impl TempCnf {
         let password = login.password.as_deref().ok_or_else(|| {
             "Internal error: defaults file requested without password".to_string()
         })?;
-        let mut dir = join_data("tmp");
+        // Prefer OS temp (not `$CPN_DATA_DIR/tmp`): parallel tests wipe the data dir
+        // while client/defaults-file guards are still alive.
+        let mut dir = std::env::temp_dir().join("cpn-mariadb-client");
         if fs::create_dir_all(&dir).is_err() {
-            dir = std::env::temp_dir();
+            dir = join_data("tmp");
+            let _ = fs::create_dir_all(&dir);
         }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -415,19 +418,22 @@ mod tests {
 
     #[test]
     fn temp_cnf_file_survives_until_drop() {
-        let login = MariaDbLogin {
-            user: Some("root".into()),
-            password: Some("TempProbeValue99".into()),
-            host: None,
-            source: "test",
-        };
-        let cnf = TempCnf::write(&login).expect("temp cnf");
-        assert!(
-            cnf.path.is_file(),
-            "defaults file must exist while guard lives"
-        );
-        let path = cnf.path.clone();
-        drop(cnf);
-        assert!(!path.exists(), "defaults file removed on drop");
+        crate::account::with_test_data_dir(|| {
+            let login = MariaDbLogin {
+                user: Some("root".into()),
+                password: Some("TempProbeValue99".into()),
+                host: None,
+                source: "test",
+            };
+            let cnf = TempCnf::write(&login).expect("temp cnf");
+            assert!(
+                cnf.path.is_file(),
+                "defaults file must exist while guard lives ({})",
+                cnf.path.display()
+            );
+            let path = cnf.path.clone();
+            drop(cnf);
+            assert!(!path.exists(), "defaults file removed on drop");
+        });
     }
 }
