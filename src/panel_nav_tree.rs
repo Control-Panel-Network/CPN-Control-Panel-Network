@@ -196,7 +196,23 @@ fn render_section(
 
 /// Primary sidebar navigation HTML (sections, expandable groups, child buttons).
 pub fn nav_links_html(active: &str, username: &str) -> String {
-    let feats = crate::panel_feature_gate::InstalledOptionalFeatures::detect();
+    nav_links_html_with_feats(
+        active,
+        username,
+        crate::panel_feature_gate::InstalledOptionalFeatures::detect(),
+    )
+}
+
+/// Sidebar nav HTML with an explicit optional-feature snapshot.
+///
+/// Production callers use [`nav_links_html`], which detects host packages.
+/// Tests inject a fixed [`InstalledOptionalFeatures`] so Docker (and similar)
+/// visibility does not race the live host probe / GHA runner cache.
+pub fn nav_links_html_with_feats(
+    active: &str,
+    username: &str,
+    feats: crate::panel_feature_gate::InstalledOptionalFeatures,
+) -> String {
     let admin = is_panel_admin(username);
     let plugin_links = crate::plugins_settings::sidebar_plugin_links(username);
     let mut email_plugin_children = Vec::new();
@@ -275,7 +291,10 @@ pub fn nav_links_html(active: &str, username: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{nav_links_html, nav_tree_styles, sidebar_nav_contrast_styles};
+    use super::{
+        nav_links_html, nav_links_html_with_feats, nav_tree_styles, sidebar_nav_contrast_styles,
+    };
+    use crate::panel_feature_gate::InstalledOptionalFeatures;
 
     fn group_children_html(html: &str, group_id: &str) -> String {
         let marker = format!("data-nav-group=\"{group_id}\"");
@@ -309,8 +328,13 @@ mod tests {
 
     #[test]
     fn hub_overview_is_first_child_under_every_group() {
-        let html = nav_links_html("settings", "admin");
-        let mut cases = vec![
+        // Inject Docker + LiteSpeed so overview order is hermetic (no live host probe).
+        let mut feats = InstalledOptionalFeatures::all_gated_off();
+        feats.docker = true;
+        feats.litespeed_any = true;
+        feats.openlitespeed = true;
+        let html = nav_links_html_with_feats("settings", "admin", feats);
+        let cases = [
             ("settings", "/settings", "Settings overview"),
             ("email", "/email", "Email overview"),
             ("websites", "/websites", "Websites overview"),
@@ -325,13 +349,9 @@ mod tests {
             ("dns", "/server/dns/zones", "DNS overview"),
             ("php", "/server/php", "PHP overview"),
             ("logs", "/server/logs", "Logs overview"),
+            ("docker", "/docker", "Docker overview"),
+            ("litespeed", "/server/litespeed", "LiteSpeed overview"),
         ];
-        if crate::panel_feature_gate::docker_installed() {
-            cases.push(("docker", "/docker", "Docker overview"));
-        }
-        if html.contains("data-nav-group=\"litespeed\"") {
-            cases.push(("litespeed", "/server/litespeed", "LiteSpeed overview"));
-        }
         for (group, hub, overview) in cases {
             let children = group_children_html(&html, group);
             let (href, label) = first_child_href_and_label(&children);
@@ -590,32 +610,39 @@ mod tests {
 
     #[test]
     fn flatter_sections_expose_server_tools() {
-        let html = nav_links_html("dashboard", "admin");
-        assert!(html.contains("nav-section-label\">Main</span>"));
-        assert!(html.contains("nav-section-label\">Server</span>"));
-        assert!(html.contains("nav-section-label\">Security</span>"));
-        assert!(html.contains("nav-section-label\">Settings</span>"));
-        assert!(html.contains("MariaDB Manager"));
-        assert!(html.contains("Manage Services"));
-        assert!(html.contains("data-nav-group=\"php\""));
-        assert!(html.contains("data-nav-group=\"dns\""));
-        assert!(html.contains("data-nav-group=\"ssl\""));
-        assert!(html.contains("data-nav-group=\"ftp\""));
+        // Hermetic: do not call live docker_installed(); GHA runners often have Docker
+        // while FEATURE_DETECT_CACHE / probe TTL can disagree mid-suite.
+        let hidden = nav_links_html_with_feats(
+            "dashboard",
+            "admin",
+            InstalledOptionalFeatures::all_gated_off(),
+        );
+        assert!(hidden.contains("nav-section-label\">Main</span>"));
+        assert!(hidden.contains("nav-section-label\">Server</span>"));
+        assert!(hidden.contains("nav-section-label\">Security</span>"));
+        assert!(hidden.contains("nav-section-label\">Settings</span>"));
+        assert!(hidden.contains("MariaDB Manager"));
+        assert!(hidden.contains("Manage Services"));
+        assert!(hidden.contains("data-nav-group=\"php\""));
+        assert!(hidden.contains("data-nav-group=\"dns\""));
+        assert!(hidden.contains("data-nav-group=\"ssl\""));
+        assert!(hidden.contains("data-nav-group=\"ftp\""));
         assert!(
-            !html.contains("data-nav-group=\"server\""),
+            !hidden.contains("data-nav-group=\"server\""),
             "Server must be a leaf overview link, not a nested dump"
         );
-        if crate::panel_feature_gate::docker_installed() {
-            assert!(
-                html.contains("data-nav-group=\"docker\""),
-                "Docker must appear at Main section level when installed"
-            );
-        } else {
-            assert!(
-                !html.contains("data-nav-group=\"docker\""),
-                "Docker must stay hidden until installed"
-            );
-        }
+        assert!(
+            !hidden.contains("data-nav-group=\"docker\""),
+            "Docker must stay hidden until installed"
+        );
+
+        let mut with_docker = InstalledOptionalFeatures::all_gated_off();
+        with_docker.docker = true;
+        let shown = nav_links_html_with_feats("dashboard", "admin", with_docker);
+        assert!(
+            shown.contains("data-nav-group=\"docker\""),
+            "Docker must appear at Main section level when installed"
+        );
     }
 
     #[test]

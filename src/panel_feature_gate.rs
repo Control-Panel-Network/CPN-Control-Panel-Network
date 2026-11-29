@@ -85,6 +85,25 @@ pub struct InstalledOptionalFeatures {
 }
 
 impl InstalledOptionalFeatures {
+    /// Fixture with every optional package gated off (unit tests / hermetic nav).
+    pub const fn all_gated_off() -> Self {
+        Self {
+            phpmyadmin: false,
+            webmail: false,
+            openlitespeed: false,
+            litespeed_enterprise: false,
+            litespeed_any: false,
+            fail2ban: false,
+            firewall: false,
+            malware: false,
+            mta_sts: false,
+            bimi: false,
+            proton_mail: false,
+            backup_destinations: false,
+            docker: false,
+        }
+    }
+
     /// Cached host-feature snapshot for sidebar and hub rendering.
     ///
     /// Panel pages render on Actix worker threads; a slow probe (stopped firewalld, wedged
