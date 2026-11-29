@@ -291,7 +291,9 @@ pub fn nav_links_html_with_feats(
 
 #[cfg(test)]
 mod tests {
-    use super::{nav_links_html, nav_links_html_with_feats, nav_tree_styles, sidebar_nav_contrast_styles};
+    use super::{
+        nav_links_html, nav_links_html_with_feats, nav_tree_styles, sidebar_nav_contrast_styles,
+    };
     use crate::panel_feature_gate::InstalledOptionalFeatures;
 
     fn group_children_html(html: &str, group_id: &str) -> String {
