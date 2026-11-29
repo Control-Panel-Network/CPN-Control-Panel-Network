@@ -1,6 +1,13 @@
 //! Best-effort OLS/LSE and nginx vhost wiring so site access/error logs are written.
+//!
+//! Log files are always placed outside the public docroot. Generated vhconf includes
+//! /logs/, /.git/, and /cgi-bin/ denies. Custom API/SPA contexts are soft-preserved.
 
 use crate::litespeed_stack::{any_litespeed_installed, restart_litespeed};
+use crate::panel_site_vhost_secure::{
+    ensure_sensitive_denies_in_vhconf, ols_sensitive_denies, ols_sensitive_rewrite_rules,
+    patch_vhconf_log_paths, vhconf_should_preserve,
+};
 use crate::panel_website_logs::{ensure_site_log_files, site_access_log_path, site_error_log_path};
 use crate::sites::{SiteModify, SiteRecord, modify_site, site_home_from_record};
 use std::fs;
@@ -46,7 +53,7 @@ fn ols_vhconf(
     caps: PhpResourceCaps,
 ) -> String {
     // Include a default lsphp handler so brand-new sites are not HTML-only.
-    // Migrated CyberPanel hosts keep their rich vhost.conf (extUser/socket/proxies).
+    // Migrated hosts keep their rich vhost.conf (extUser/socket/proxies).
     let lsphp = [
         "/usr/local/lsws/lsphp85/bin/lsphp",
         "/usr/local/lsws/lsphp84/bin/lsphp",
@@ -60,8 +67,11 @@ fn ols_vhconf(
     let ext_user = unix_user
         .map(|u| format!("  extUser                   {u}\n"))
         .unwrap_or_default();
+    let denies = ols_sensitive_denies(docroot);
+    let rewrite = ols_sensitive_rewrite_rules();
     format!(
-        "docRoot                   {docroot}/\n\
+        "# CPN-managed vhconf (site logging outside docroot + public path denies)\n\
+         docRoot                   {docroot}/\n\
          enableGzip                1\n\
          index  {{\n\
            useServer               0\n\
@@ -103,6 +113,7 @@ fn ols_vhconf(
          scripthandler  {{\n\
            add                     lsapi:lsphp php\n\
          }}\n\
+         {denies}\
          context / {{\n\
            allowBrowse             1\n\
            location                {docroot}/\n\
@@ -110,10 +121,24 @@ fn ols_vhconf(
              enable                1\n\
              RewriteFile           .htaccess\n\
            }}\n\
-         }}\n",
+         }}\n\
+         {rewrite}",
         mem = mem,
         ext_user = ext_user,
+        denies = denies,
+        rewrite = rewrite,
     )
+}
+
+/// Apply secure log paths + sensitive denies without wiping custom contexts.
+fn soft_secure_existing_vhconf(
+    prev: &str,
+    docroot: &str,
+    access_log: &str,
+    error_log: &str,
+) -> String {
+    let patched = patch_vhconf_log_paths(prev, access_log, error_log);
+    ensure_sensitive_denies_in_vhconf(&patched, docroot)
 }
 
 /// Best-effort LiteSpeed template limits after package changes.
@@ -133,24 +158,24 @@ pub fn refresh_site_php_resource_limits(
     let access = site_access_log_path(site);
     let error = site_error_log_path(site);
     let unix_user = site.unix_user.as_deref();
-    let body = ols_vhconf(
-        &site.docroot,
-        &access.display().to_string(),
-        &error.display().to_string(),
-        unix_user,
-        PhpResourceCaps {
-            cpu_percent: cpu,
-            memory_mb: mem,
-        },
-    );
+    let access_s = access.display().to_string();
+    let error_s = error.display().to_string();
     let prev = fs::read_to_string(&vhconf).unwrap_or_default();
+    let body = if vhconf_should_preserve(&prev) {
+        soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
+    } else {
+        ols_vhconf(
+            &site.docroot,
+            &access_s,
+            &error_s,
+            unix_user,
+            PhpResourceCaps {
+                cpu_percent: cpu,
+                memory_mb: mem,
+            },
+        )
+    };
     if prev == body {
-        return Ok(());
-    }
-    let looks_custom = prev.contains("scriptHandler")
-        || prev.contains("vhssl")
-        || prev.len() > body.len().saturating_mul(2);
-    if looks_custom {
         return Ok(());
     }
     fs::write(&vhconf, body).map_err(|e| format!("Could not refresh vhconf limits: {e}"))?;
@@ -204,7 +229,7 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
     let vh_dir = PathBuf::from(format!("/usr/local/lsws/conf/vhosts/{vh_name}"));
     fs::create_dir_all(&vh_dir).map_err(|e| format!("Could not create OLS vhost dir: {e}"))?;
 
-    // Prefer a rich CyberPanel/migrated `vhost.conf` over a thin CPN template.
+    // Prefer a rich migrated `vhost.conf` over a thin CPN template.
     // Overwriting migrated configs with a minimal vhconf caused PHP/proxy 404/500s.
     let rich_vhost = vh_dir.join("vhost.conf");
     let use_rich = rich_vhost.is_file()
@@ -212,33 +237,41 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
             .map(|m| m.len() > 2000)
             .unwrap_or(false);
     let mut changed = false;
+    let access_s = access.display().to_string();
+    let error_s = error.display().to_string();
     let config_file = if use_rich {
+        // Soft-secure rich/migrated vhost.conf: inject denies + retarget log paths only.
+        let prev = fs::read_to_string(&rich_vhost).unwrap_or_default();
+        let body = soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s);
+        if prev != body {
+            fs::write(&rich_vhost, &body)
+                .map_err(|e| format!("Could not soft-secure vhost.conf: {e}"))?;
+            changed = true;
+        }
         format!("$SERVER_ROOT/conf/vhosts/{vh_name}/vhost.conf")
     } else {
         let vhconf = vh_dir.join("vhconf.conf");
         let (cpu, mem) = crate::host_resource_limits::host_limits_for_account(&site.owner)
             .unwrap_or((UNLIMITED, UNLIMITED));
-        let body = ols_vhconf(
-            &site.docroot,
-            &access.display().to_string(),
-            &error.display().to_string(),
-            site.unix_user.as_deref(),
-            PhpResourceCaps {
-                cpu_percent: cpu,
-                memory_mb: mem,
-            },
-        );
         let prev = fs::read_to_string(&vhconf).unwrap_or_default();
+        let body = if vhconf_should_preserve(&prev) {
+            // Soft-merge: keep API/SPA/proxy contexts; update log paths + inject denies.
+            soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
+        } else {
+            ols_vhconf(
+                &site.docroot,
+                &access_s,
+                &error_s,
+                site.unix_user.as_deref(),
+                PhpResourceCaps {
+                    cpu_percent: cpu,
+                    memory_mb: mem,
+                },
+            )
+        };
         if prev != body {
-            // Never clobber a non-template vhconf that already has extprocessors / proxies.
-            let looks_custom = prev.contains("extprocessor")
-                || prev.contains("scriptHandler")
-                || prev.contains("vhssl")
-                || prev.len() > body.len().saturating_mul(2);
-            if !looks_custom {
-                fs::write(&vhconf, &body).map_err(|e| format!("Could not write vhconf: {e}"))?;
-                changed = true;
-            }
+            fs::write(&vhconf, &body).map_err(|e| format!("Could not write vhconf: {e}"))?;
+            changed = true;
         }
         format!("$SERVER_ROOT/conf/vhosts/{vh_name}/vhconf.conf")
     };
@@ -252,7 +285,7 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
     ];
     let has_vh = vh_markers.iter().any(|m| conf.contains(m));
     if !has_vh {
-        // CyberPanel child sites historically used parent account vhRoot.
+        // Nested child sites historically used parent account vhRoot.
         let vh_root = home.display();
         let vh_block = format!(
             "\nvirtualHost {vh_name} {{\n  vhRoot                  {vh_root}/\n  configFile              {config_file}\n  allowSymbolLink         1\n  enableScript            1\n  restrained              1\n}}\n"
@@ -323,6 +356,9 @@ fn ensure_nginx_site_logs(site: &SiteRecord) -> Result<bool, String> {
            root {docroot};\n\
            access_log {access};\n\
            error_log {error};\n\
+           location ^~ /logs/ {{ deny all; return 403; }}\n\
+           location ^~ /.git/ {{ deny all; return 403; }}\n\
+           location ^~ /cgi-bin/ {{ deny all; return 403; }}\n\
            location / {{\n\
              try_files $uri $uri/ /index.html;\n\
            }}\n\
@@ -432,5 +468,55 @@ mod tests {
         .expect("insert ssl");
         assert!(updated.contains("child.example.com"));
         assert!(updated.contains("listener SSL"));
+    }
+
+    #[test]
+    fn ols_template_denies_logs_and_marks_managed() {
+        let body = ols_vhconf(
+            "/home/example.com/public_html",
+            "/home/example.com/logs/access.log",
+            "/home/example.com/logs/error.log",
+            Some("exuser"),
+            PhpResourceCaps {
+                cpu_percent: -1,
+                memory_mb: -1,
+            },
+        );
+        assert!(body.contains("CPN-managed vhconf"));
+        assert!(body.contains("context /logs/"));
+        assert!(body.contains("allowBrowse             0"));
+        assert!(body.contains("/home/example.com/logs/access.log"));
+        assert!(body.contains("RewriteRule ^/(logs|cgi-bin"));
+        assert!(!body.contains("CyberPanel"));
+    }
+
+    #[test]
+    fn soft_secure_keeps_api_context() {
+        let prev = r#"docRoot /home/ex/app/
+errorlog /home/ex/app/logs/error.log {
+  logLevel ERROR
+}
+accessLog /home/ex/app/logs/access.log {
+  keepDays 30
+}
+context /api/ {
+  type                    proxy
+  handler                 backend
+}
+context / {
+  allowBrowse             1
+  location                /home/ex/app/
+}
+"#;
+        let out = soft_secure_existing_vhconf(
+            prev,
+            "/home/ex/app",
+            "/home/ex/logs/app/access.log",
+            "/home/ex/logs/app/error.log",
+        );
+        assert!(out.contains("context /api/"));
+        assert!(out.contains("context /logs/"));
+        assert!(out.contains("/home/ex/logs/app/access.log"));
+        assert!(!out.contains("/home/ex/app/logs/access.log"));
     }
 }
