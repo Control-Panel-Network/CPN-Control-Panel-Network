@@ -39,10 +39,29 @@ pub fn mail_client_configs_for_mailboxes(mailbox_addresses: &[String]) -> String
 /// CPN-branded mail client settings card for a mailbox domain.
 pub fn mail_client_config_html(domain: &str) -> String {
     let server = mail_client_server_host(domain);
+    if let Some(apex) = server.strip_prefix("cloudflare-email-routing:") {
+        return format!(
+            r#"<article class="section-card mail-client-config" style="margin-top:18px;">
+  <h2 style="display:flex;align-items:center;gap:8px;margin:0 0 8px;">
+    <span aria-hidden="true">&#9881;</span> Mail Client Configuration
+  </h2>
+  <p class="muted" style="margin:0 0 14px;">Cloudflare Email Routing is active for <code>{apex}</code>. Inbound mail uses Cloudflare MX. Deliver to a destination address configured in Cloudflare (not host IMAP on a <code>mail.</code> hostname).</p>
+  <div class="mail-proto-block">
+    <div style="background:var(--cpn-accent,#3b82f6);color:#fff;padding:8px 12px;font-weight:600;">Routing guidance</div>
+    <table class="data-table" style="width:100%;margin:0;"><tbody>
+      <tr><td style="width:28%;">Mode</td><td>Cloudflare Email Routing</td></tr>
+      <tr><td>Mail domain</td><td><code>{apex}</code></td></tr>
+      <tr><td>Clients</td><td>Use the destination mailbox Cloudflare forwards to (Gmail, Outlook, or another provider).</td></tr>
+    </tbody></table>
+  </div>
+</article>"#,
+            apex = esc(apex),
+        );
+    }
     let cfg = load_mail_onboarding();
     let mode_note = match cfg.mail_mode {
         MailMode::Local => {
-            "Local hosting mail (defaults below). Optional external hosts can be set in Server onboarding."
+            "Local hosting mail (defaults below). Optional external hosts can be set in Server onboarding. Sub-domain mailboxes use the main-domain mail host."
         }
         MailMode::External => {
             "External mail mode is active. Hosts below follow onboarding external IMAP/SMTP when set."

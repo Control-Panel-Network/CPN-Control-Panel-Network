@@ -5,7 +5,6 @@
 use crate::panel_ops_certbot_install::ensure_certbot_on_path;
 use crate::panel_ops_cloudflare::cloudflare_configured;
 use crate::panel_ops_dkim_keys::ensure_dkim_for_domain;
-use crate::panel_ops_mail_dns::provision_mail_dns;
 use crate::panel_ops_mail_onboarding::{MailMode, load_mail_onboarding};
 use crate::panel_ops_site_dns::ensure_site_cloudflare_dns;
 use crate::panel_ops_ssl_issue::issue_or_renew;
@@ -52,25 +51,40 @@ pub fn after_site_created(domain_raw: &str) -> DomainReadyReport {
             Err(e) => report.warnings.push(format!("Cloudflare site DNS: {e}")),
         }
 
-        match ensure_dkim_for_domain(&domain) {
-            Ok(msg) => report.steps.push(msg),
-            Err(e) => report.warnings.push(format!("DKIM: {e}")),
-        }
-
         let onboarding = load_mail_onboarding();
         let without_mail = onboarding.without_mail_domain || onboarding.skip_rdns;
-        if onboarding.mail_mode == MailMode::Local && !without_mail {
-            match provision_mail_dns(&domain) {
+        let site_mail_on = load_site(&domain).map(|s| s.mail_support).unwrap_or(true);
+        let mail_dns_mode = load_site(&domain)
+            .map(|s| s.mail_dns_mode)
+            .unwrap_or_default();
+        if !site_mail_on {
+            report.steps.push(
+                "Mail support off for this site: skipped mail DNS, OpenDKIM, and default info@."
+                    .into(),
+            );
+        } else if onboarding.mail_mode == MailMode::Local && !without_mail {
+            match crate::site_mail_support::sync_mail_dns_for_site(&domain, mail_dns_mode) {
                 Ok(msg) => report.steps.push(msg),
                 Err(e) => report.warnings.push(format!("Mail DNS: {e}")),
             }
-            match crate::panel_ops_opendkim::ensure_opendkim_for_domain(&domain) {
-                Ok(msg) => report.steps.push(msg),
-                Err(e) => report.warnings.push(format!("OpenDKIM: {e}")),
-            }
-            match crate::panel_ops_mail_default_mailbox::ensure_default_info_mailbox(&domain) {
-                Ok(r) => report.steps.push(r.summary()),
-                Err(e) => report.warnings.push(format!("Default info@ mailbox: {e}")),
+            if matches!(mail_dns_mode, crate::sites::MailDnsMode::Host) {
+                match ensure_dkim_for_domain(&domain) {
+                    Ok(msg) => report.steps.push(msg),
+                    Err(e) => report.warnings.push(format!("DKIM: {e}")),
+                }
+                match crate::panel_ops_opendkim::ensure_opendkim_for_domain(&domain) {
+                    Ok(msg) => report.steps.push(msg),
+                    Err(e) => report.warnings.push(format!("OpenDKIM: {e}")),
+                }
+                match crate::panel_ops_mail_default_mailbox::ensure_default_info_mailbox(&domain) {
+                    Ok(r) => report.steps.push(r.summary()),
+                    Err(e) => report.warnings.push(format!("Default info@ mailbox: {e}")),
+                }
+            } else {
+                report.steps.push(
+                    "Cloudflare Email Routing mode: skipped local OpenDKIM and default info@ mailbox."
+                        .into(),
+                );
             }
         } else if onboarding.mail_mode == MailMode::External {
             report.steps.push(

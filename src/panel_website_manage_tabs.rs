@@ -222,12 +222,64 @@ pub fn tab_config(site: &SiteRecord) -> String {
         doc = html_escape(&site.docroot),
     );
 
+    let is_sub = resolve_parent_domain(&site.domain).ok().flatten().is_some();
+    let cf = crate::panel_ops_cloudflare::cloudflare_configured();
+    let mail_checked = if site.mail_support { " checked" } else { "" };
+    let host_sel = if matches!(site.mail_dns_mode, crate::sites::MailDnsMode::Host) {
+        " selected"
+    } else {
+        ""
+    };
+    let routing_sel = if matches!(
+        site.mail_dns_mode,
+        crate::sites::MailDnsMode::CloudflareEmailRouting
+    ) {
+        " selected"
+    } else {
+        ""
+    };
+    let mail_blurb = if is_sub {
+        "Sub-domains default to mail off. Enable to publish mail DNS for this hostname, or leave off and use the parent mail host for client apps."
+    } else {
+        "Main website mail DNS. Host mail uses local Postfix/Dovecot; Cloudflare Email Routing publishes Cloudflare MX/SPF/DKIM instead."
+    };
+    let mail_block = format!(
+        r#"<div id="mail-support"><h3>Mail support</h3>
+<p class="manage-muted">{blurb}</p>
+<form method="post" action="/websites/mail-support" class="stack-form" style="max-width:520px;">
+  <input type="hidden" name="domain" value="{domain}">
+  <label style="display:flex;align-items:flex-start;gap:8px;">
+    <input type="checkbox" name="mail_support" value="1" style="margin-top:4px;"{checked}>
+    <span><strong>Enable mail support</strong></span>
+  </label>
+  <label for="mail_dns_mode">Mail DNS mode</label>
+  <select id="mail_dns_mode" name="mail_dns_mode">
+    <option value="host"{host_sel}>Host mail (mail.&lt;domain&gt;)</option>
+    <option value="cloudflare_email_routing"{routing_sel}{cf_disabled}>Cloudflare Email Routing</option>
+  </select>
+  <p class="manage-muted">{cf_note}</p>
+  <button type="submit" class="btn-primary">Save mail settings</button>
+</form></div>"#,
+        blurb = html_escape(mail_blurb),
+        domain = html_escape(&site.domain),
+        checked = mail_checked,
+        host_sel = host_sel,
+        routing_sel = routing_sel,
+        cf_disabled = if cf { "" } else { " disabled" },
+        cf_note = if cf {
+            "Cloudflare is connected. Turning mail off removes CPN-managed mail DNS records only."
+        } else {
+            "Cloudflare not connected (Local DNS). Email Routing needs a Cloudflare token under Cloudflare DNS."
+        },
+    );
+
     format!(
-        "{tiles}{php}{vhost}{rewrite}{ssh}{suspend_msg}",
+        "{tiles}{php}{vhost}{rewrite}{mail}{ssh}{suspend_msg}",
         tiles = section("Configurations", &tiles),
         php = php_line,
         vhost = vhost_block,
         rewrite = rewrite_block,
+        mail = mail_block,
         ssh = ssh,
         suspend_msg = crate::panel_hub_pages_site_messages::site_suspend_message_form(
             &site.domain,
@@ -318,6 +370,8 @@ mod tests {
             aliases: Vec::new(),
             staging_of: None,
             unix_user: None,
+            mail_support: true,
+            mail_dns_mode: Default::default(),
         }
     }
 
