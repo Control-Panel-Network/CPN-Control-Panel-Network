@@ -92,12 +92,11 @@ fn e_users_table_sql(schema: &str) -> Option<String> {
 }
 
 fn detect_e_users_schema() -> Option<String> {
-    if let Ok(raw) = fs::read_to_string(DOVECOT_SQL_CONF) {
-        if raw.to_ascii_lowercase().contains("e_users") {
-            if let Some(db) = parse_dovecot_dbname(&raw) {
-                return Some(db);
-            }
-        }
+    if let Ok(raw) = fs::read_to_string(DOVECOT_SQL_CONF)
+        && raw.to_ascii_lowercase().contains("e_users")
+        && let Some(db) = parse_dovecot_dbname(&raw)
+    {
+        return Some(db);
     }
     schema_from_information_schema()
 }
