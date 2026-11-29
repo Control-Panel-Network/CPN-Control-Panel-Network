@@ -93,13 +93,13 @@ pub fn site_logs_dir_for(domain: &str, docroot: &Path, home: &Path) -> PathBuf {
         return candidate;
     }
     // Nested subdomain home under an apex: `/home/<apex>/logs/<leaf>/`.
-    if let Some(parent) = home.parent() {
-        if !is_hosting_root(parent) {
-            let leaf = home.file_name().and_then(|n| n.to_str()).unwrap_or(domain);
-            let nested = join_parts(parent, &["logs", leaf]);
-            if !path_is_under_or_eq(&nested, docroot) {
-                return nested;
-            }
+    if let Some(parent) = home.parent()
+        && !is_hosting_root(parent)
+    {
+        let leaf = home.file_name().and_then(|n| n.to_str()).unwrap_or(domain);
+        let nested = join_parts(parent, &["logs", leaf]);
+        if !path_is_under_or_eq(&nested, docroot) {
+            return nested;
         }
     }
     // Apex (or last resort): host-wide tree outside any site docroot.
@@ -143,10 +143,10 @@ pub fn path_in_site_logs_dir(site: &SiteRecord, path: &Path) -> bool {
     if !is_site_log_filename(name) {
         return false;
     }
-    if let Ok(canon_logs) = logs.canonicalize() {
-        if let Ok(canon_path) = path.canonicalize() {
-            return canon_path.parent() == Some(canon_logs.as_path());
-        }
+    if let Ok(canon_logs) = logs.canonicalize()
+        && let Ok(canon_path) = path.canonicalize()
+    {
+        return canon_path.parent() == Some(canon_logs.as_path());
     }
     path.parent().map(normalize_path_str).as_deref() == Some(normalize_path_str(&logs).as_str())
 }
