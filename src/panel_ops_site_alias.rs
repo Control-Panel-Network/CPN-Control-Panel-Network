@@ -127,13 +127,16 @@ fn ensure_ols_map(site: &SiteRecord) -> Result<String, String> {
     let _ = fs::create_dir_all(&vh_dir);
     let vhconf = vh_dir.join("vhconf.conf");
     if !vhconf.is_file() {
+        let denies = crate::panel_site_vhost_secure::ols_sensitive_denies(&site.docroot);
         let body = format!(
-            "docRoot                   {}/\n\
+            "# CPN-managed vhconf (site logging outside docroot + public path denies)\n\
+             docRoot                   {}/\n\
              enableGzip                1\n\
              index  {{\n\
                useServer               0\n\
                indexFiles              index.html, index.php\n\
              }}\n\
+             {}\
              context / {{\n\
                allowBrowse             1\n\
                location                {}/\n\
@@ -141,8 +144,12 @@ fn ensure_ols_map(site: &SiteRecord) -> Result<String, String> {
                  enable                1\n\
                  RewriteFile           .htaccess\n\
                }}\n\
-             }}\n",
-            site.docroot, site.docroot
+             }}\n\
+             {}",
+            site.docroot,
+            denies,
+            site.docroot,
+            crate::panel_site_vhost_secure::ols_sensitive_rewrite_rules()
         );
         let _ = fs::write(&vhconf, body);
     }

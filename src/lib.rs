@@ -500,6 +500,8 @@ pub mod panel_site_staging_docker;
 pub mod panel_site_terminal;
 pub mod panel_site_tools_routes;
 pub mod panel_site_tools_security;
+pub mod panel_site_log_paths;
+pub mod panel_site_vhost_secure;
 pub mod panel_site_vhost_wire;
 pub mod panel_sogo_proxy;
 pub mod panel_spa_nav;

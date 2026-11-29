@@ -1,29 +1,25 @@
 //! Safe, domain-scoped website log reads for Manage > Logs.
 //!
-//! Manage and the logs API only jail to `{site_home}/logs/{access|error}.log`.
+//! Manage and the logs API only jail to the site's preferred logs directory
+//! (always outside the public docroot; see [`crate::panel_site_log_paths`]).
 //! Parent domains never read child subdomain trees (and the reverse).
 
-use crate::sites::{SiteRecord, site_home_from_record};
+use crate::panel_site_log_paths::path_in_site_logs_dir;
+use crate::sites::SiteRecord;
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+
+pub use crate::panel_site_log_paths::{
+    site_access_log_path, site_error_log_path, site_logs_dir, site_logs_dir_for,
+};
 
 /// Default number of trailing lines loaded into memory for search/pagination.
 pub const LOG_TAIL_LINES: usize = 400;
 /// Hard cap when scanning for the modal (keeps payloads bounded).
 pub const LOG_SCAN_LINES: usize = 5_000;
 const LOG_SCAN_BYTES: u64 = 512_000;
-
-/// Preferred access log path under the site home.
-pub fn site_access_log_path(site: &SiteRecord) -> PathBuf {
-    site_home_from_record(site).join("logs").join("access.log")
-}
-
-/// Preferred error log path under the site home.
-pub fn site_error_log_path(site: &SiteRecord) -> PathBuf {
-    site_home_from_record(site).join("logs").join("error.log")
-}
 
 /// Resolve the jailed log file for a kind (`access` or `error`).
 pub fn site_log_path_for_kind(site: &SiteRecord, kind: &str) -> Result<PathBuf, String> {
@@ -38,7 +34,7 @@ pub fn site_log_path_for_kind(site: &SiteRecord, kind: &str) -> Result<PathBuf, 
 /// Manage UI and the logs API use [`site_log_path_for_kind`] only.
 pub fn candidate_log_paths(site: &SiteRecord) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let domain = &site.domain;
-    let home_logs = site_home_from_record(site).join("logs");
+    let home_logs = site_logs_dir(site);
     let access = vec![
         home_logs.join("access.log"),
         home_logs.join("access_log"),
@@ -77,36 +73,22 @@ fn file_name_matches_domain(path: &Path, domain: &str) -> bool {
         || name == format!("{domain}-error_log")
 }
 
-/// True when `path` is inside this site's `logs/` jail (or an exact domain std log).
+/// True when `path` is inside this site's logs jail (or an exact domain std log).
 pub fn path_allowed(site: &SiteRecord, path: &Path) -> bool {
-    let s = path.to_string_lossy();
+    let s = path.to_string_lossy().replace('\\', "/");
     if s.contains("..") {
         return false;
     }
-    let home_logs = site_home_from_record(site).join("logs");
-    if let Ok(canon_home) = home_logs.canonicalize() {
-        if let Ok(canon_path) = path.canonicalize() {
-            if canon_path.starts_with(&canon_home) {
-                // Reject nested child trees that somehow share a prefix (should not happen).
-                return true;
-            }
-        } else if path.parent() == Some(home_logs.as_path()) {
-            // Preferred path before create / before canonicalize works.
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            return matches!(
-                name,
-                "access.log" | "access_log" | "error.log" | "error_log"
-            );
-        }
-    } else {
-        let home_prefix = format!("{}/", home_logs.display());
-        if (s.starts_with(&home_prefix) || path.parent() == Some(home_logs.as_path()))
+    if path_in_site_logs_dir(site, path) {
+        return true;
+    }
+
+    if s.starts_with("/var/log/cpn-sites/") {
+        let prefix = format!("/var/log/cpn-sites/{}/", site.domain);
+        return s.starts_with(&prefix)
             && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                 matches!(n, "access.log" | "access_log" | "error.log" | "error_log")
-            })
-        {
-            return true;
-        }
+            });
     }
 
     let in_std = s.starts_with("/usr/local/lsws/logs/")
@@ -124,31 +106,39 @@ pub fn first_existing_log(site: &SiteRecord, candidates: &[PathBuf]) -> Option<P
         .cloned()
 }
 
-/// Create `{site_home}/logs` plus empty access/error log files when missing.
+/// Create the preferred (non-docroot) logs directory plus empty access/error files.
 pub fn ensure_site_log_files(site: &SiteRecord) -> Result<(), String> {
-    let logs_dir = site_home_from_record(site).join("logs");
+    let logs_dir = site_logs_dir(site);
     fs::create_dir_all(&logs_dir)
         .map_err(|e| format!("Could not create {}: {e}", logs_dir.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o755));
+        let _ = fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o750));
         chown_web_server(&logs_dir);
     }
     for name in ["access.log", "error.log"] {
         let path = logs_dir.join(name);
         if !path.is_file() {
+            let legacy = Path::new(&site.docroot).join("logs").join(name);
+            let seed = if legacy.is_file() {
+                fs::read(&legacy).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let mut file = OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&path)
                 .map_err(|e| format!("Could not create {}: {e}", path.display()))?;
-            let _ = file.write_all(b"");
+            if !seed.is_empty() {
+                let _ = file.write_all(&seed);
+            }
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o644));
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o640));
             chown_web_server(&path);
         }
     }
@@ -422,6 +412,27 @@ mod tests {
         assert!(!path_allowed(&parent, child_log));
         assert!(path_allowed(&child, child_log));
         assert!(!path_allowed(&child, parent_log));
+    }
+
+    #[test]
+    fn legacy_nested_docroot_logs_outside_and_jailed() {
+        let child = sample_site(
+            "app.example.com",
+            "/home/example.com/app.example.com",
+        );
+        let preferred = site_access_log_path(&child);
+        let preferred_s = preferred.to_string_lossy().replace('\\', "/");
+        assert_eq!(
+            preferred_s,
+            "/home/example.com/logs/app.example.com/access.log"
+        );
+        assert!(path_allowed(&child, &preferred));
+        assert!(!path_allowed(
+            &child,
+            Path::new("/home/example.com/app.example.com/logs/access.log")
+        ));
+        let parent = sample_site("example.com", "/home/example.com/public_html");
+        assert!(!path_allowed(&parent, &preferred));
     }
 
     #[test]
