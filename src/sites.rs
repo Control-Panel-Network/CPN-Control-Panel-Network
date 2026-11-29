@@ -454,14 +454,15 @@ pub fn ensure_site_directories_owned(
     {
         set_dir_mode(parent_home, 0o755);
     }
-    let logs = home.join("logs");
+    let domain_hint = home.file_name().and_then(|n| n.to_str()).unwrap_or("site");
+    let logs = crate::panel_site_log_paths::site_logs_dir_for(domain_hint, docroot_path, home);
     let _ = fs::create_dir_all(&logs);
-    set_dir_mode(&logs, 0o755);
+    set_dir_mode(&logs, 0o750);
     for name in ["access.log", "error.log"] {
         let path = logs.join(name);
         if !path.is_file() {
             let _ = fs::write(&path, b"");
-            set_dir_mode(&path, 0o644);
+            set_dir_mode(&path, 0o640);
         }
     }
     let index = docroot_path.join("index.html");
@@ -471,7 +472,6 @@ pub fn ensure_site_directories_owned(
             .map_err(|error| format!("Could not write {}: {error}", index.display()))?;
         set_dir_mode(&index, 0o644);
     }
-    let domain_hint = home.file_name().and_then(|n| n.to_str()).unwrap_or("site");
     crate::site_unix_owner::ensure_owned_site_tree(
         domain_hint,
         home,
