@@ -416,10 +416,7 @@ mod tests {
 
     #[test]
     fn legacy_nested_docroot_logs_outside_and_jailed() {
-        let child = sample_site(
-            "app.example.com",
-            "/home/example.com/app.example.com",
-        );
+        let child = sample_site("app.example.com", "/home/example.com/app.example.com");
         let preferred = site_access_log_path(&child);
         let preferred_s = preferred.to_string_lossy().replace('\\', "/");
         assert_eq!(

@@ -95,10 +95,7 @@ pub fn site_logs_dir_for(domain: &str, docroot: &Path, home: &Path) -> PathBuf {
     // Nested subdomain home under an apex: `/home/<apex>/logs/<leaf>/`.
     if let Some(parent) = home.parent() {
         if !is_hosting_root(parent) {
-            let leaf = home
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(domain);
+            let leaf = home.file_name().and_then(|n| n.to_str()).unwrap_or(domain);
             let nested = join_parts(parent, &["logs", leaf]);
             if !path_is_under_or_eq(&nested, docroot) {
                 return nested;
@@ -193,10 +190,7 @@ mod tests {
 
     #[test]
     fn legacy_nested_docroot_moves_logs_under_apex() {
-        let site = sample_site(
-            "app.example.com",
-            "/home/example.com/app.example.com",
-        );
+        let site = sample_site("app.example.com", "/home/example.com/app.example.com");
         assert_eq!(
             normalize_path_str(&site_logs_dir(&site)),
             "/home/example.com/logs/app.example.com"
