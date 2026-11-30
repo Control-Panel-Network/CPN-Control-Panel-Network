@@ -107,6 +107,10 @@ pub fn first_existing_log(site: &SiteRecord, candidates: &[PathBuf]) -> Option<P
 }
 
 /// Create the preferred (non-docroot) logs directory plus empty access/error files.
+///
+/// When a legacy copy still lives under `{docroot}/logs/`, its contents are
+/// seeded into the preferred file (if missing), then the web-reachable copy is
+/// removed after the preferred file is verified.
 pub fn ensure_site_log_files(site: &SiteRecord) -> Result<(), String> {
     let logs_dir = site_logs_dir(site);
     fs::create_dir_all(&logs_dir)
@@ -119,8 +123,8 @@ pub fn ensure_site_log_files(site: &SiteRecord) -> Result<(), String> {
     }
     for name in ["access.log", "error.log"] {
         let path = logs_dir.join(name);
+        let legacy = Path::new(&site.docroot).join("logs").join(name);
         if !path.is_file() {
-            let legacy = Path::new(&site.docroot).join("logs").join(name);
             let seed = if legacy.is_file() {
                 fs::read(&legacy).unwrap_or_default()
             } else {
@@ -140,6 +144,10 @@ pub fn ensure_site_log_files(site: &SiteRecord) -> Result<(), String> {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o640));
             chown_web_server(&path);
+        }
+        // Preferred path is ready: drop the docroot copy so logs are not dual-homed.
+        if path.is_file() && legacy.is_file() {
+            let _ = fs::remove_file(&legacy);
         }
     }
     Ok(())
@@ -482,5 +490,57 @@ mod tests {
         assert!(!html.contains("secret-line"));
         assert!(!html.to_lowercase().contains("cyberpanel"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ensure_creates_nested_log_dir_and_removes_legacy() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let apex = std::env::temp_dir().join(format!("cpn-log-nested-{stamp}"));
+        let leaf = apex.join("app.example.com");
+        let legacy_dir = leaf.join("logs");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        fs::write(legacy_dir.join("access.log"), "legacy-access\n").unwrap();
+        fs::write(legacy_dir.join("error.log"), "legacy-error\n").unwrap();
+        // Legacy nested site: docroot == home under an apex tree.
+        let site = sample_site("app.example.com", &leaf.to_string_lossy());
+        ensure_site_log_files(&site).unwrap();
+        let preferred = site_logs_dir(&site);
+        assert!(
+            preferred.is_dir(),
+            "preferred logs dir missing: {preferred:?}"
+        );
+        let access = preferred.join("access.log");
+        let error = preferred.join("error.log");
+        assert!(access.is_file(), "access.log missing under {preferred:?}");
+        assert!(error.is_file(), "error.log missing under {preferred:?}");
+        assert!(
+            fs::read_to_string(&access)
+                .unwrap()
+                .contains("legacy-access"),
+            "legacy access content should be seeded"
+        );
+        assert!(
+            fs::read_to_string(&error).unwrap().contains("legacy-error"),
+            "legacy error content should be seeded"
+        );
+        assert!(
+            !legacy_dir.join("access.log").is_file(),
+            "legacy access under docroot should be removed"
+        );
+        assert!(
+            !legacy_dir.join("error.log").is_file(),
+            "legacy error under docroot should be removed"
+        );
+        let preferred_s = preferred.to_string_lossy().replace('\\', "/");
+        assert!(
+            preferred_s.contains("/logs/app.example.com")
+                || preferred_s.ends_with("logs\\app.example.com")
+                || preferred.file_name().and_then(|n| n.to_str()) == Some("app.example.com"),
+            "expected apex/logs/<leaf> layout, got {preferred_s}"
+        );
+        let _ = fs::remove_dir_all(&apex);
     }
 }
