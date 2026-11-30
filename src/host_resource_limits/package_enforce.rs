@@ -144,8 +144,7 @@ pub fn apply_site_package_resources(site: &SiteRecord) -> Result<String, String>
     }
     let (cpu, mem) = host_limits_for_account(&site.owner)?;
     let mut notes = Vec::new();
-    if let Err(err) =
-        crate::panel_site_vhost_wire::refresh_site_php_resource_limits(site, cpu, mem)
+    if let Err(err) = crate::panel_site_vhost_wire::refresh_site_php_resource_limits(site, cpu, mem)
     {
         notes.push(format!("vhconf/log refresh: {err}"));
     }

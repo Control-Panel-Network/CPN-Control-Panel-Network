@@ -142,10 +142,7 @@ fn soft_secure_existing_vhconf(
 }
 
 fn is_rich_vhost_file(path: &Path) -> bool {
-    path.is_file()
-        && fs::metadata(path)
-            .map(|m| m.len() > 2000)
-            .unwrap_or(false)
+    path.is_file() && fs::metadata(path).map(|m| m.len() > 2000).unwrap_or(false)
 }
 
 /// Soft-secure every present OLS conf for a site (`vhost.conf` and/or `vhconf.conf`).
@@ -197,7 +194,9 @@ fn rewrite_site_vhost_log_confs(
         fs::write(path, body).map_err(|e| {
             format!(
                 "Could not refresh {}: {e}",
-                path.file_name().and_then(|n| n.to_str()).unwrap_or("vhconf")
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("vhconf")
             )
         })?;
         changed = true;
