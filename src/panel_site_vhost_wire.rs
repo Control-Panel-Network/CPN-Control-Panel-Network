@@ -141,7 +141,73 @@ fn soft_secure_existing_vhconf(
     ensure_sensitive_denies_in_vhconf(&patched, docroot)
 }
 
+fn is_rich_vhost_file(path: &Path) -> bool {
+    path.is_file() && fs::metadata(path).map(|m| m.len() > 2000).unwrap_or(false)
+}
+
+/// Soft-secure every present OLS conf for a site (`vhost.conf` and/or `vhconf.conf`).
+///
+/// Rich migrated `vhost.conf` used to be the only rewrite target, which left the
+/// companion thin `vhconf.conf` on nested-legacy docroot log paths.
+fn rewrite_site_vhost_log_confs(
+    site: &SiteRecord,
+    cpu: i64,
+    mem: i64,
+    allow_full_thin_replace: bool,
+) -> Result<bool, String> {
+    let vh_name = safe_vhost_name(&site.domain);
+    let vh_dir = PathBuf::from(format!("/usr/local/lsws/conf/vhosts/{vh_name}"));
+    let rich_vhost = vh_dir.join("vhost.conf");
+    let vhconf = vh_dir.join("vhconf.conf");
+    let use_rich = is_rich_vhost_file(&rich_vhost);
+    let access_s = site_access_log_path(site).display().to_string();
+    let error_s = site_error_log_path(site).display().to_string();
+    let unix_user = site.unix_user.as_deref();
+    let mut changed = false;
+
+    for path in [&rich_vhost, &vhconf] {
+        if !path.is_file() {
+            continue;
+        }
+        let prev = fs::read_to_string(path).unwrap_or_default();
+        let thin_replace = allow_full_thin_replace
+            && path == &vhconf
+            && !use_rich
+            && !vhconf_should_preserve(&prev);
+        let body = if thin_replace {
+            ols_vhconf(
+                &site.docroot,
+                &access_s,
+                &error_s,
+                unix_user,
+                PhpResourceCaps {
+                    cpu_percent: cpu,
+                    memory_mb: mem,
+                },
+            )
+        } else {
+            soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
+        };
+        if prev == body {
+            continue;
+        }
+        fs::write(path, body).map_err(|e| {
+            format!(
+                "Could not refresh {}: {e}",
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("vhconf")
+            )
+        })?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
 /// Best-effort LiteSpeed template limits after package changes.
+///
+/// Always creates preferred log files before rewriting log paths so OLS does
+/// not point at a missing directory (legacy nested `docroot == home` sites).
 pub fn refresh_site_php_resource_limits(
     site: &SiteRecord,
     cpu: i64,
@@ -150,36 +216,12 @@ pub fn refresh_site_php_resource_limits(
     if !any_litespeed_installed() {
         return Ok(());
     }
-    let vh_name = safe_vhost_name(&site.domain);
-    let vhconf = PathBuf::from(format!("/usr/local/lsws/conf/vhosts/{vh_name}/vhconf.conf"));
-    if !vhconf.is_file() {
-        return Ok(());
+    // Create preferred log dir/files before any vhconf path rewrite.
+    ensure_site_log_files(site)?;
+    let changed = rewrite_site_vhost_log_confs(site, cpu, mem, true)?;
+    if changed {
+        reload_litespeed_async();
     }
-    let access = site_access_log_path(site);
-    let error = site_error_log_path(site);
-    let unix_user = site.unix_user.as_deref();
-    let access_s = access.display().to_string();
-    let error_s = error.display().to_string();
-    let prev = fs::read_to_string(&vhconf).unwrap_or_default();
-    let body = if vhconf_should_preserve(&prev) {
-        soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
-    } else {
-        ols_vhconf(
-            &site.docroot,
-            &access_s,
-            &error_s,
-            unix_user,
-            PhpResourceCaps {
-                cpu_percent: cpu,
-                memory_mb: mem,
-            },
-        )
-    };
-    if prev == body {
-        return Ok(());
-    }
-    fs::write(&vhconf, body).map_err(|e| format!("Could not refresh vhconf limits: {e}"))?;
-    reload_litespeed_async();
     Ok(())
 }
 
@@ -223,8 +265,6 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
         return Ok(false);
     }
     let home = site_home_from_record(site);
-    let access = site_access_log_path(site);
-    let error = site_error_log_path(site);
     let vh_name = safe_vhost_name(&site.domain);
     let vh_dir = PathBuf::from(format!("/usr/local/lsws/conf/vhosts/{vh_name}"));
     fs::create_dir_all(&vh_dir).map_err(|e| format!("Could not create OLS vhost dir: {e}"))?;
@@ -232,33 +272,20 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
     // Prefer a rich migrated `vhost.conf` over a thin CPN template.
     // Overwriting migrated configs with a minimal vhconf caused PHP/proxy 404/500s.
     let rich_vhost = vh_dir.join("vhost.conf");
-    let use_rich = rich_vhost.is_file()
-        && fs::metadata(&rich_vhost)
-            .map(|m| m.len() > 2000)
-            .unwrap_or(false);
-    let mut changed = false;
-    let access_s = access.display().to_string();
-    let error_s = error.display().to_string();
+    let use_rich = is_rich_vhost_file(&rich_vhost);
+    let (cpu, mem) = crate::host_resource_limits::host_limits_for_account(&site.owner)
+        .unwrap_or((UNLIMITED, UNLIMITED));
+    // Soft-secure both confs when present so companion vhconf is not left on docroot logs.
+    let mut changed = rewrite_site_vhost_log_confs(site, cpu, mem, true)?;
     let config_file = if use_rich {
-        // Soft-secure rich/migrated vhost.conf: inject denies + retarget log paths only.
-        let prev = fs::read_to_string(&rich_vhost).unwrap_or_default();
-        let body = soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s);
-        if prev != body {
-            fs::write(&rich_vhost, &body)
-                .map_err(|e| format!("Could not soft-secure vhost.conf: {e}"))?;
-            changed = true;
-        }
         format!("$SERVER_ROOT/conf/vhosts/{vh_name}/vhost.conf")
     } else {
+        // Ensure a thin template exists when neither rich nor prior vhconf was written.
         let vhconf = vh_dir.join("vhconf.conf");
-        let (cpu, mem) = crate::host_resource_limits::host_limits_for_account(&site.owner)
-            .unwrap_or((UNLIMITED, UNLIMITED));
-        let prev = fs::read_to_string(&vhconf).unwrap_or_default();
-        let body = if vhconf_should_preserve(&prev) {
-            // Soft-merge: keep API/SPA/proxy contexts; update log paths + inject denies.
-            soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
-        } else {
-            ols_vhconf(
+        if !vhconf.is_file() {
+            let access_s = site_access_log_path(site).display().to_string();
+            let error_s = site_error_log_path(site).display().to_string();
+            let body = ols_vhconf(
                 &site.docroot,
                 &access_s,
                 &error_s,
@@ -267,10 +294,8 @@ fn ensure_ols_site_vhost(site: &SiteRecord) -> Result<bool, String> {
                     cpu_percent: cpu,
                     memory_mb: mem,
                 },
-            )
-        };
-        if prev != body {
-            fs::write(&vhconf, &body).map_err(|e| format!("Could not write vhconf: {e}"))?;
+            );
+            fs::write(&vhconf, body).map_err(|e| format!("Could not write vhconf: {e}"))?;
             changed = true;
         }
         format!("$SERVER_ROOT/conf/vhosts/{vh_name}/vhconf.conf")
@@ -419,6 +444,26 @@ pub fn ensure_site_vhost_logging(site: &SiteRecord) -> Result<String, String> {
     }
 }
 
+/// Tip/upgrade heal: preferred log dirs + soft-secure log paths for every registered site.
+///
+/// Independent of package Unix-user slice apply (many nested legacy sites have no
+/// `unix_user` and previously skipped the package-enforce refresh path).
+pub fn heal_all_site_vhost_logging() -> Result<String, String> {
+    let sites = crate::sites::list_sites()?;
+    let mut ok = 0usize;
+    let mut err = 0usize;
+    for site in sites {
+        match ensure_site_vhost_logging(&site) {
+            Ok(_) => ok += 1,
+            Err(_) => err += 1,
+        }
+    }
+    Ok(format!(
+        "site vhost logging heal: {ok} ok, {err} errors (of {} sites)",
+        ok + err
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,5 +563,90 @@ context / {
         assert!(out.contains("context /logs/"));
         assert!(out.contains("/home/ex/logs/app/access.log"));
         assert!(!out.contains("/home/ex/app/logs/access.log"));
+    }
+
+    #[test]
+    fn soft_secure_rewrites_vh_root_log_macros() {
+        let prev = r#"docRoot /home/apex/child.example/
+errorlog $VH_ROOT/logs/$VH_NAME.error_log {
+  logLevel ERROR
+}
+accesslog $VH_ROOT/logs/$VH_NAME.access_log {
+  keepDays 30
+}
+context /api/ {
+  type                    proxy
+}
+context / {
+  allowBrowse             1
+}
+"#;
+        let out = soft_secure_existing_vhconf(
+            prev,
+            "/home/apex/child.example",
+            "/home/apex/logs/child.example/access.log",
+            "/home/apex/logs/child.example/error.log",
+        );
+        assert!(out.contains("/home/apex/logs/child.example/error.log"));
+        assert!(out.contains("/home/apex/logs/child.example/access.log"));
+        assert!(!out.contains("$VH_ROOT/logs/"));
+        assert!(out.contains("context /api/"));
+        assert!(out.contains("allowBrowse             0"));
+    }
+
+    #[test]
+    fn ensure_before_soft_secure_creates_log_targets() {
+        use crate::sites::SiteRecord;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let apex = std::env::temp_dir().join(format!("cpn-vh-refresh-logs-{stamp}"));
+        let leaf = apex.join("app.example.com");
+        fs::create_dir_all(&leaf).unwrap();
+        let site = SiteRecord {
+            schema_version: 1,
+            domain: "app.example.com".into(),
+            owner: "Admin".into(),
+            docroot: leaf.to_string_lossy().into(),
+            enabled: true,
+            engine: None,
+            notes: String::new(),
+            created_at_unix: 0,
+            updated_at_unix: 0,
+            vhost_wired: false,
+            ssl: Default::default(),
+            internal_ip: None,
+            owner_suspend_message: String::new(),
+            suspended_by: None,
+            php_version: None,
+            aliases: Vec::new(),
+            staging_of: None,
+            unix_user: None,
+            mail_support: true,
+            mail_dns_mode: Default::default(),
+        };
+        // Same precondition refresh_site_php_resource_limits must satisfy.
+        ensure_site_log_files(&site).unwrap();
+        let access = site_access_log_path(&site);
+        let error = site_error_log_path(&site);
+        assert!(access.parent().unwrap().is_dir());
+        assert!(access.is_file());
+        assert!(error.is_file());
+        let prev = format!(
+            "docRoot {}\nerrorlog {}/logs/error.log {{\n  logLevel ERROR\n}}\naccessLog {}/logs/access.log {{\n  keepDays 7\n}}\ncontext /api/ {{\n  type proxy\n}}\ncontext / {{\n  allowBrowse 1\n}}\n",
+            leaf.display(),
+            leaf.display(),
+            leaf.display()
+        );
+        let access_s = access.display().to_string();
+        let error_s = error.display().to_string();
+        let out = soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s);
+        assert!(out.contains(&access_s) || out.contains(&access_s.replace('\\', "/")));
+        assert!(out.contains("context /api/"));
+        assert!(out.contains("context /logs/"));
+        let _ = fs::remove_dir_all(&apex);
     }
 }

@@ -86,15 +86,74 @@ fn has_non_default_context(conf: &str) -> bool {
     false
 }
 
+/// Byte range of a top-level `context {uri}` block (opening line through `}`).
+fn find_context_block(conf: &str, uri: &str) -> Option<std::ops::Range<usize>> {
+    let marker = format!("context {uri}");
+    let mut search_from = 0usize;
+    while let Some(rel) = conf[search_from..].find(&marker) {
+        let start = search_from + rel;
+        let line_start = conf[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        // Allow indentation; reject mid-token matches.
+        if conf[line_start..start].chars().any(|c| !c.is_whitespace()) {
+            search_from = start + marker.len();
+            continue;
+        }
+        let bytes = conf.as_bytes();
+        let mut i = start;
+        let mut depth = 0i32;
+        let mut seen_open = false;
+        while i < conf.len() {
+            match bytes[i] {
+                b'{' => {
+                    depth += 1;
+                    seen_open = true;
+                }
+                b'}' => {
+                    depth -= 1;
+                    if seen_open && depth == 0 {
+                        let mut end = i + 1;
+                        if conf[end..].starts_with('\n') {
+                            end += 1;
+                        }
+                        return Some(start..end);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        return None;
+    }
+    None
+}
+
+fn context_block_denies_access(block: &str) -> bool {
+    let deny_browse = block.lines().any(|line| {
+        let t = line.trim();
+        t.starts_with("allowBrowse") && t.split_whitespace().nth(1) == Some("0")
+    });
+    let deny_all = block.lines().any(|line| {
+        let t = line.trim();
+        t.starts_with("deny") && t.contains('*')
+    });
+    deny_browse || deny_all
+}
+
 /// Ensure sensitive deny contexts exist; insert before `context /` when missing.
+///
+/// If a matching context already exists but does not deny access, replace it
+/// with the CPN deny block (defense in depth for weak `/logs/` contexts).
 pub fn ensure_sensitive_denies_in_vhconf(conf: &str, docroot: &str) -> String {
     let mut out = conf.to_string();
     for (uri, sub) in SENSITIVE_URI_CONTEXTS {
-        let marker = format!("context {uri}");
-        if out.contains(&marker) {
+        let block = ols_deny_context(uri, docroot, sub);
+        if let Some(range) = find_context_block(&out, uri) {
+            if context_block_denies_access(&out[range.clone()]) {
+                continue;
+            }
+            out.replace_range(range, &block);
             continue;
         }
-        let block = ols_deny_context(uri, docroot, sub);
         if let Some(pos) = out.find("context / {").or_else(|| out.find("context /{")) {
             out.insert_str(pos, &block);
         } else {
@@ -202,5 +261,45 @@ context / {
         assert!(out.contains("accessLog /safe/access.log {"));
         assert!(out.contains("context /api/"));
         assert!(out.contains("logLevel ERROR"));
+    }
+
+    #[test]
+    fn replaces_weak_logs_context_with_deny() {
+        let custom = r#"context /logs/ {
+  type                    NULL
+  location                /home/ex/app/logs/
+  allowBrowse             1
+}
+context /api/ {
+  type                    proxy
+}
+context / {
+  allowBrowse             1
+}
+"#;
+        let out = ensure_sensitive_denies_in_vhconf(custom, "/home/ex/app");
+        assert!(out.contains("context /api/"));
+        let logs = out.find("context /logs/").expect("logs context");
+        let block_end = out[logs..].find('}').expect("logs block end");
+        let logs_block = &out[logs..logs + block_end];
+        assert!(logs_block.contains("allowBrowse             0"));
+        assert!(logs_block.contains("deny                  *"));
+        assert!(!logs_block.contains("allowBrowse             1"));
+        // Existing deny is left alone.
+        let already = r#"context /logs/ {
+  type                    NULL
+  location                /home/ex/app/logs/
+  allowBrowse             0
+  accessControl  {
+    deny                  *
+  }
+}
+context / {
+  allowBrowse             1
+}
+"#;
+        let kept = ensure_sensitive_denies_in_vhconf(already, "/home/ex/app");
+        assert_eq!(kept.matches("context /logs/").count(), 1);
+        assert!(kept.contains("allowBrowse             0"));
     }
 }
