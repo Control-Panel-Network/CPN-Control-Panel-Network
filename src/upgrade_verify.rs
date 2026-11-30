@@ -639,6 +639,30 @@ pub fn verify_after_upgrade(
     }
 
     let _ = crate::host_resource_limits::heal_host_resources();
+    // Preferred log dirs + soft-secure vhconf for nested legacy sites (docroot == home),
+    // including inventory rows without unix_user that package-slice apply used to skip.
+    match crate::panel_site_vhost_wire::heal_all_site_vhost_logging() {
+        Ok(detail) => {
+            eprintln!("cpn-installer: upgrade verify: {detail}");
+            push(
+                &mut report,
+                "sites.vhost_logging_heal",
+                true,
+                detail.chars().take(500).collect::<String>(),
+                false,
+            );
+        }
+        Err(err) => {
+            eprintln!("cpn-installer: upgrade verify: site vhost logging heal failed: {err}");
+            push(
+                &mut report,
+                "sites.vhost_logging_heal",
+                false,
+                err.chars().take(500).collect::<String>(),
+                false,
+            );
+        }
+    }
 
     // Docker: default leave stacks alone; verify previously running CPN-managed ones.
     let docker = panel_ops_docker::docker_status();

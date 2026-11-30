@@ -135,9 +135,19 @@ fn apply_unix_user_limits(username: &str, cpu: i64, mem: i64) -> Result<String, 
 }
 
 /// Apply package limits for one site's Unix account (owner package).
+///
+/// Always refreshes preferred site log paths / soft-secure vhconf even when the
+/// site has no Unix user (nested legacy inventory often omits `unix_user`).
 pub fn apply_site_package_resources(site: &SiteRecord) -> Result<String, String> {
     if cfg!(windows) || !is_root() {
         return Ok("skipped (not Linux root)".into());
+    }
+    let (cpu, mem) = host_limits_for_account(&site.owner)?;
+    let mut notes = Vec::new();
+    if let Err(err) =
+        crate::panel_site_vhost_wire::refresh_site_php_resource_limits(site, cpu, mem)
+    {
+        notes.push(format!("vhconf/log refresh: {err}"));
     }
     let Some(user) = site
         .unix_user
@@ -145,12 +155,11 @@ pub fn apply_site_package_resources(site: &SiteRecord) -> Result<String, String>
         .map(str::trim)
         .filter(|u| !u.is_empty())
     else {
-        return Ok(format!("skip {}: no website Unix user", site.domain));
+        notes.push(format!("skip slice {}: no website Unix user", site.domain));
+        return Ok(notes.join("; "));
     };
-    let (cpu, mem) = host_limits_for_account(&site.owner)?;
-    let msg = apply_unix_user_limits(user, cpu, mem)?;
-    let _ = crate::panel_site_vhost_wire::refresh_site_php_resource_limits(site, cpu, mem);
-    Ok(msg)
+    notes.push(apply_unix_user_limits(user, cpu, mem)?);
+    Ok(notes.join("; "))
 }
 
 /// Re-apply limits for every site owned by accounts on this package.
