@@ -9,18 +9,6 @@ pub fn is_known_widget(id: &str) -> bool {
     DEFAULT_DASH_WIDGETS.contains(&id)
 }
 
-pub fn widget_label(id: &str) -> &'static str {
-    match id {
-        "stats" => "Statistics",
-        "sites" => "Sites",
-        "gauges" => "Usage gauges",
-        "tools" => "Tools",
-        "health" => "System health",
-        "activity" => "Activity Board",
-        _ => "Widget",
-    }
-}
-
 /// Dedupe known widget ids; does not auto-insert missing stock widgets.
 pub fn normalize_widget_ids(ids: &[String]) -> Vec<String> {
     let mut out = Vec::new();
