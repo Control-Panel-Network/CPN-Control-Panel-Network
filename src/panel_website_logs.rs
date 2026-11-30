@@ -508,13 +508,18 @@ mod tests {
         let site = sample_site("app.example.com", &leaf.to_string_lossy());
         ensure_site_log_files(&site).unwrap();
         let preferred = site_logs_dir(&site);
-        assert!(preferred.is_dir(), "preferred logs dir missing: {preferred:?}");
+        assert!(
+            preferred.is_dir(),
+            "preferred logs dir missing: {preferred:?}"
+        );
         let access = preferred.join("access.log");
         let error = preferred.join("error.log");
         assert!(access.is_file(), "access.log missing under {preferred:?}");
         assert!(error.is_file(), "error.log missing under {preferred:?}");
         assert!(
-            fs::read_to_string(&access).unwrap().contains("legacy-access"),
+            fs::read_to_string(&access)
+                .unwrap()
+                .contains("legacy-access"),
             "legacy access content should be seeded"
         );
         assert!(
@@ -533,10 +538,7 @@ mod tests {
         assert!(
             preferred_s.contains("/logs/app.example.com")
                 || preferred_s.ends_with("logs\\app.example.com")
-                || preferred
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    == Some("app.example.com"),
+                || preferred.file_name().and_then(|n| n.to_str()) == Some("app.example.com"),
             "expected apex/logs/<leaf> layout, got {preferred_s}"
         );
         let _ = fs::remove_dir_all(&apex);

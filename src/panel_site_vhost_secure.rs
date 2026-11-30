@@ -94,10 +94,7 @@ fn find_context_block(conf: &str, uri: &str) -> Option<std::ops::Range<usize>> {
         let start = search_from + rel;
         let line_start = conf[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
         // Allow indentation; reject mid-token matches.
-        if conf[line_start..start]
-            .chars()
-            .any(|c| !c.is_whitespace())
-        {
+        if conf[line_start..start].chars().any(|c| !c.is_whitespace()) {
             search_from = start + marker.len();
             continue;
         }
