@@ -192,22 +192,35 @@ pub fn panel_dashboard_html(username: &str, session_exp_unix: Option<u64>) -> St
     let status_class =
         |label: &str| -> &'static str { if label == "Running" { "ok" } else { "warn" } };
 
-    let sites = crate::panel_dashboard_layout::wrap_dash_widget(
+    let visible = crate::panel_dashboard_layout::load_dashboard_widgets(username);
+    let hidden_ids = crate::panel_dashboard_layout::load_dashboard_hidden_widgets(username);
+    let is_hidden = |id: &str| hidden_ids.iter().any(|h| h == id);
+
+    let wrap = |id: &str, label: &str, inner: String| {
+        crate::panel_dashboard_layout::wrap_dash_widget_visibility(
+            id,
+            label,
+            &inner,
+            is_hidden(id),
+        )
+    };
+
+    let sites = wrap(
         "sites",
         "Sites",
-        &crate::panel_dashboard_tools::dashboard_sites_panel(),
+        crate::panel_dashboard_tools::dashboard_sites_panel(),
     );
-    let stats = crate::panel_dashboard_layout::wrap_dash_widget(
+    let stats = wrap(
         "stats",
         "Statistics",
-        &crate::panel_dashboard_stats::dashboard_stats_html(username),
+        crate::panel_dashboard_stats::dashboard_stats_html(username),
     );
     let minimalist = crate::panel_user_prefs::load_user_minimalist_mode(username);
     let poll_ms: u64 = if minimalist { 0 } else { 5000 };
-    let gauges = crate::panel_dashboard_layout::wrap_dash_widget(
+    let gauges = wrap(
         "gauges",
         "Usage gauges",
-        &format!(
+        format!(
             r#"<p id="dash-metrics-status" class="muted" role="status" data-state="ok" style="margin:0 0 10px;font-size:13px;">Loading gauges…</p>
       <div class="resource-grid" data-live-metrics="1" data-metrics-poll="{poll_ms}">
         <article class="resource-card">
@@ -246,15 +259,15 @@ pub fn panel_dashboard_html(username: &str, session_exp_unix: Option<u64>) -> St
             metrics_js = crate::panel_dashboard_metrics::dashboard_metrics_script(poll_ms),
         ),
     );
-    let tools = crate::panel_dashboard_layout::wrap_dash_widget(
+    let tools = wrap(
         "tools",
         "Tools",
-        &crate::panel_dashboard_tools::dashboard_tool_groups(),
+        crate::panel_dashboard_tools::dashboard_tool_groups(),
     );
-    let health = crate::panel_dashboard_layout::wrap_dash_widget(
+    let health = wrap(
         "health",
         "System health",
-        &format!(
+        format!(
             r#"<div class="dashboard-lower-grid">
         <article class="status-card">
           <div class="status-card-heading">
@@ -280,10 +293,10 @@ pub fn panel_dashboard_html(username: &str, session_exp_unix: Option<u64>) -> St
             mail_cls = status_class(&mail_label),
         ),
     );
-    let activity = crate::panel_dashboard_layout::wrap_dash_widget(
+    let activity = wrap(
         "activity",
         "Activity Board",
-        &crate::panel_dashboard_activity::activity_board_html(username),
+        crate::panel_dashboard_activity::activity_board_html(username),
     );
     let mut by_id = std::collections::HashMap::new();
     by_id.insert("sites", sites);
@@ -292,20 +305,15 @@ pub fn panel_dashboard_html(username: &str, session_exp_unix: Option<u64>) -> St
     by_id.insert("tools", tools);
     by_id.insert("health", health);
     by_id.insert("activity", activity);
-    let mut order = crate::panel_dashboard_layout::load_dashboard_widgets(username);
-    // Ensure Statistics renders even if prefs were empty or stale on an older build.
-    if !order.iter().any(|id| id == "stats") {
-        order.insert(0, "stats".into());
-    }
     let mut stack_parts = Vec::new();
-    for id in &order {
+    for id in &visible {
         if let Some(html) = by_id.remove(id.as_str()) {
             stack_parts.push(html);
         }
     }
-    // Append any leftover known widgets that prefs omitted after normalize.
-    for def in crate::panel_dashboard_layout::DEFAULT_DASH_WIDGETS {
-        if let Some(html) = by_id.remove(def) {
+    // Hidden widgets stay in the DOM (tray) so Edit overview can Show them without a reload.
+    for id in &hidden_ids {
+        if let Some(html) = by_id.remove(id.as_str()) {
             stack_parts.push(html);
         }
     }
@@ -340,6 +348,63 @@ pub fn panel_dashboard_html_degraded(username: &str, session_exp_unix: Option<u6
     panel_dashboard_html_fast(username, session_exp_unix)
 }
 
+/// Auto-upgrade script for the quick dashboard: SPA-fetch `/dashboard` once host checks finish.
+fn dashboard_degraded_upgrade_script() -> &'static str {
+    r#"
+(function(){
+  var root=document.querySelector('[data-cpn-dash-degraded="1"]');
+  if(!root) return;
+  var tries=0;
+  var maxTries=4;
+  function runScripts(el){
+    var scripts=[].slice.call(el.querySelectorAll('script'));
+    scripts.forEach(function(old){
+      var s=document.createElement('script');
+      [].slice.call(old.attributes||[]).forEach(function(attr){ s.setAttribute(attr.name, attr.value); });
+      s.text=old.textContent||'';
+      if(old.parentNode) old.parentNode.replaceChild(s, old);
+    });
+  }
+  function applyFull(html){
+    var doc=new DOMParser().parseFromString(html,'text/html');
+    if((html||'').indexOf('data-cpn-dash-degraded')>=0) return false;
+    var nextMain=doc.querySelector('.panel-main');
+    var main=document.querySelector('.panel-main');
+    if(!nextMain||!main) return false;
+    main.innerHTML=nextMain.innerHTML;
+    runScripts(main);
+    var nextNav=doc.querySelector('aside.sidebar nav');
+    var curNav=document.querySelector('aside.sidebar nav');
+    if(nextNav&&curNav) curNav.innerHTML=nextNav.innerHTML;
+    if(doc.title) document.title=doc.title;
+    try{ window.dispatchEvent(new CustomEvent('cpn:spa-navigated',{detail:{url:'/dashboard'}})); }catch(_e){}
+    return true;
+  }
+  function tryUpgrade(){
+    tries+=1;
+    fetch('/dashboard',{
+      credentials:'same-origin',
+      headers:{'Accept':'text/html','X-CPN-SPA':'1'}
+    }).then(function(res){
+      if(res.status===401||(res.redirected&&String(res.url||'').indexOf('/login')>=0)){
+        location.assign(res.url||'/login');
+        return null;
+      }
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      return res.text();
+    }).then(function(html){
+      if(html==null) return;
+      if(applyFull(html)) return;
+      if(tries<maxTries) setTimeout(tryUpgrade, 1200 + tries*400);
+    }).catch(function(){
+      if(tries<maxTries) setTimeout(tryUpgrade, 1600 + tries*400);
+    });
+  }
+  setTimeout(tryUpgrade, 900);
+})();
+"#
+}
+
 /// Fast dashboard shell: gauges from local `/proc` only, no service probes or Activity Board.
 pub fn panel_dashboard_html_fast(username: &str, session_exp_unix: Option<u64>) -> String {
     let user = html_escape(username);
@@ -357,7 +422,8 @@ pub fn panel_dashboard_html_fast(username: &str, session_exp_unix: Option<u64>) 
     let disk = gauge_svg(disk_value.unwrap_or(0));
     let main = format!(
         r#"
-      <p class="panel-notice warn" role="status" style="margin:0 0 16px;">Host checks were still running when this page was requested. This is a quick dashboard. <a href="/dashboard" data-cpn-full-nav="1">Reload for the full dashboard</a> (widgets, statistics, activity).</p>
+      <div data-cpn-dash-degraded="1">
+      <p class="panel-notice warn" role="status" style="margin:0 0 16px;">Host checks were still running when this page was requested. This is a quick dashboard. Loading the full dashboard automatically… <a href="/dashboard" data-cpn-full-nav="1">Reload now</a> if it does not appear.</p>
       <div class="dashboard-heading">
         <div>
           <h1>Dashboard</h1>
@@ -388,8 +454,10 @@ pub fn panel_dashboard_html_fast(username: &str, session_exp_unix: Option<u64>) 
         </article>
       </div>
       <article class="section-card" style="margin-top:20px;">
-        <p class="muted" style="margin:0;">Use the sidebar to open Server, Docker, or Websites while gauges load. If the full dashboard does not appear after reload, wait a few seconds and try again.</p>
-      </article>"#,
+        <p class="muted" style="margin:0;">Use the sidebar to open Server, Docker, or Websites while the full overview loads. You can also reload manually.</p>
+      </article>
+      </div>
+      <script>{upgrade_js}</script>"#,
         user = user,
         cpu_pct = cpu_pct,
         ram_pct = ram_pct,
@@ -400,6 +468,7 @@ pub fn panel_dashboard_html_fast(username: &str, session_exp_unix: Option<u64>) 
         cpu_detail = html_escape(&cpu_detail),
         ram_detail = html_escape(&ram_detail),
         disk_detail = html_escape(&disk_detail),
+        upgrade_js = dashboard_degraded_upgrade_script(),
     );
     crate::panel_pages::panel_shell_exp(username, "dashboard", "Dashboard", &main, session_exp_unix)
 }
@@ -412,7 +481,9 @@ mod tests {
     fn degraded_dashboard_is_fast_path() {
         let html = panel_dashboard_html_degraded("tester", None);
         assert!(html.contains("quick dashboard"));
-        assert!(html.contains("Reload for the full dashboard"));
+        assert!(html.contains(r#"data-cpn-dash-degraded="1""#));
+        assert!(html.contains("Loading the full dashboard automatically"));
+        assert!(html.contains("X-CPN-SPA"));
         assert!(!html.contains("Activity Board"));
     }
 
@@ -421,6 +492,7 @@ mod tests {
         let html = panel_dashboard_html_fast("tester", None);
         assert!(html.contains("panel-layout"));
         assert!(html.contains("CPU Usage"));
+        assert!(html.contains("tryUpgrade"));
     }
 
     #[test]

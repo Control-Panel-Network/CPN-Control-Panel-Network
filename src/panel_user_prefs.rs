@@ -67,8 +67,12 @@ pub struct UserUiPrefs {
     #[serde(default)]
     pub ssh_security_review_snooze_until: Option<i64>,
     /// Dashboard overview widget order (`sites`, `stats`, `gauges`, `tools`, `health`, `activity`).
+    /// Empty together with [`Self::dashboard_hidden_widgets`] means the stock layout.
     #[serde(default)]
     pub dashboard_widgets: Vec<String>,
+    /// Dashboard overview widgets the operator hid via Edit overview (re-show from Edit).
+    #[serde(default)]
+    pub dashboard_hidden_widgets: Vec<String>,
     /// Activity Board expanded. Default false (collapsed).
     #[serde(default)]
     pub activity_board_open: bool,
@@ -85,6 +89,7 @@ impl Default for UserUiPrefs {
             storage_unit: StorageUnitPref::default(),
             ssh_security_review_snooze_until: None,
             dashboard_widgets: Vec::new(),
+            dashboard_hidden_widgets: Vec::new(),
             activity_board_open: false,
             update_notifications: true,
         }

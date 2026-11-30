@@ -15,5 +15,8 @@ pub fn spawn_startup_warm() {
         let _ = crate::service_detect::detect_web_server_label();
         let _ = crate::service_detect::detect_mail_service_label();
         let _ = crate::panel_dashboard::host_gauges_snapshot();
+        // Sites inventory and mail account list feed dashboard Statistics / Sites widgets.
+        let _ = crate::sites::list_sites();
+        let _ = crate::mail_accounts::list_active_accounts();
     });
 }
