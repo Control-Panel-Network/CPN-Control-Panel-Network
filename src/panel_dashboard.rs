@@ -197,12 +197,7 @@ pub fn panel_dashboard_html(username: &str, session_exp_unix: Option<u64>) -> St
     let is_hidden = |id: &str| hidden_ids.iter().any(|h| h == id);
 
     let wrap = |id: &str, label: &str, inner: String| {
-        crate::panel_dashboard_layout::wrap_dash_widget_visibility(
-            id,
-            label,
-            &inner,
-            is_hidden(id),
-        )
+        crate::panel_dashboard_layout::wrap_dash_widget_visibility(id, label, &inner, is_hidden(id))
     };
 
     let sites = wrap(

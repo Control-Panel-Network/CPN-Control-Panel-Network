@@ -447,14 +447,23 @@ mod tests {
             save_dashboard_layout_with_hidden(
                 "Admin",
                 &["health".into(), "activity".into()],
-                Some(&["stats".into(), "sites".into(), "gauges".into(), "tools".into()]),
+                Some(&[
+                    "stats".into(),
+                    "sites".into(),
+                    "gauges".into(),
+                    "tools".into(),
+                ]),
                 Some(true),
             )
             .unwrap();
             let prefs = load_user_ui_prefs("Admin");
             assert!(prefs.dashboard_widgets.contains(&"health".to_string()));
             assert!(!prefs.dashboard_widgets.contains(&"stats".to_string()));
-            assert!(prefs.dashboard_hidden_widgets.contains(&"stats".to_string()));
+            assert!(
+                prefs
+                    .dashboard_hidden_widgets
+                    .contains(&"stats".to_string())
+            );
             assert!(prefs.activity_board_open);
             let visible = load_dashboard_widgets("Admin");
             assert_eq!(visible, vec!["health".to_string(), "activity".to_string()]);
@@ -474,17 +483,15 @@ mod tests {
     #[test]
     fn hide_only_prefs_keep_remaining_visible() {
         with_test_data_dir(|| {
-            save_dashboard_layout_with_hidden(
-                "Admin",
-                &[],
-                Some(&["activity".into()]),
-                None,
-            )
-            .unwrap();
+            save_dashboard_layout_with_hidden("Admin", &[], Some(&["activity".into()]), None)
+                .unwrap();
             let visible = load_dashboard_widgets("Admin");
             assert!(!visible.iter().any(|id| id == "activity"));
             assert!(visible.contains(&"stats".to_string()));
-            assert_eq!(load_dashboard_hidden_widgets("Admin"), vec!["activity".to_string()]);
+            assert_eq!(
+                load_dashboard_hidden_widgets("Admin"),
+                vec!["activity".to_string()]
+            );
         });
     }
 
