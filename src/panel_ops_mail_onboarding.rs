@@ -155,22 +155,28 @@ fn push_unique_domain(out: &mut Vec<String>, domain: &str) {
 }
 
 /// Apex domains inferred from panel hostname, website inventory, and mail onboarding.
+///
+/// Only sites with mail support enabled are included so heal/publish-all paths do
+/// not re-upsert `mail.<sub>` DNS when mail is intentionally off on a sub-domain.
 pub fn mail_client_fallback_domains() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Ok(sites) = crate::sites::list_sites() {
         for site in sites {
-            if site.enabled {
+            if site.enabled && site.mail_support {
                 push_unique_domain(&mut out, &site.domain);
             }
         }
     }
     if let Some(panel_host) = crate::panel_network::load_panel_hostname()
         && let Some(apex) = apex_from_panel_hostname(&panel_host)
+        && crate::site_mail_support::site_mail_enabled(&apex)
     {
         push_unique_domain(&mut out, &apex);
     }
     let cfg = load_mail_onboarding();
-    if let Some(apex) = apex_from_panel_hostname(&cfg.hostname) {
+    if let Some(apex) = apex_from_panel_hostname(&cfg.hostname)
+        && crate::site_mail_support::site_mail_enabled(&apex)
+    {
         push_unique_domain(&mut out, &apex);
     }
     out
@@ -443,6 +449,24 @@ mod tests {
             cfg.hostname = "mail.example.com".into();
             save_mail_onboarding(cfg).unwrap();
             assert_eq!(load_mail_onboarding().hostname, "mail.example.com");
+        });
+    }
+
+    #[test]
+    fn fallback_domains_skip_mail_off_subdomains() {
+        with_test_data_dir(|| {
+            use crate::sites::create_site;
+            create_site("example.com", "admin", None, None, None).unwrap();
+            create_site("blog.example.com", "admin", None, None, None).unwrap();
+            let domains = mail_client_fallback_domains();
+            assert!(
+                domains.iter().any(|d| d == "example.com"),
+                "apex should remain: {domains:?}"
+            );
+            assert!(
+                !domains.iter().any(|d| d == "blog.example.com"),
+                "mail-off sub-domain must be skipped: {domains:?}"
+            );
         });
     }
 }
