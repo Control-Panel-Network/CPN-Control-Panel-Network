@@ -161,9 +161,10 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
     let mut normalized = String::with_capacity(block.len() + 48);
     let mut indent = "  ";
     let mut changed = false;
-    let mut had_children = false;
     let mut had_maxconns = false;
-    let mut children_value_ok = false;
+    let mut prior_children = 0usize;
+    let want_env = format!("LSAPI_CHILDREN={children}");
+    let want_max = format!("maxConns                {children}");
     for line in block.lines() {
         let trimmed = line.trim_start();
         let indent_len = line.len().saturating_sub(trimmed.len());
@@ -171,20 +172,14 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
             indent = &line[..indent_len];
         }
         if line_is_lsapi_children_env(trimmed) {
-            had_children = true;
-            let want = format!("LSAPI_CHILDREN={children}");
-            if trimmed.contains(&want) {
-                children_value_ok = true;
-                normalized.push_str(line);
-                normalized.push('\n');
-                continue;
+            prior_children += 1;
+            if !trimmed.contains(&want_env) {
+                changed = true;
             }
-            changed = true;
             continue;
         }
         if trimmed.starts_with("maxConns") {
-            let want = format!("{indent}maxConns                {children}");
-            if line.trim() != want.trim() {
+            if trimmed != want_max {
                 changed = true;
             }
             normalized.push_str(&maxconns_line(children, indent));
@@ -194,14 +189,16 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
         normalized.push_str(line);
         normalized.push('\n');
     }
-    if !children_value_ok {
-        if !had_maxconns {
-            normalized.push_str(&maxconns_line(children, indent));
-        }
-        normalized.push_str(&lsapi_children_line(children, indent));
+    if prior_children != 1 {
         changed = true;
-    } else if had_children && changed {
-        // Stripped stale children lines; keep the single good value already appended.
+    }
+    if !had_maxconns {
+        normalized.push_str(&maxconns_line(children, indent));
+        changed = true;
+    }
+    normalized.push_str(&lsapi_children_line(children, indent));
+    if prior_children != 1 || !block.contains(&want_env) {
+        changed = true;
     }
     let out = if block.ends_with('\n') {
         normalized
