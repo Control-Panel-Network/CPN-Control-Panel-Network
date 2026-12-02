@@ -441,14 +441,15 @@ fn run() -> Result<(), String> {
                 Err(err) => Err(err),
             }
         }
-        Commands::OlsStabilityWatch => match cpn_installer::ols_stability_heal::run_ols_stability_watch()
-        {
-            Ok(msg) => {
-                println!("{msg}");
-                Ok(())
+        Commands::OlsStabilityWatch => {
+            match cpn_installer::ols_stability_heal::run_ols_stability_watch() {
+                Ok(msg) => {
+                    println!("{msg}");
+                    Ok(())
+                }
+                Err(err) => Err(err),
             }
-            Err(err) => Err(err),
-        },
+        }
         Commands::PanelMigrate { command } => cpn_installer::cli_panel_migrate::run(command),
         Commands::Doctor {
             command,

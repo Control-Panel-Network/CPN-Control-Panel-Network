@@ -663,7 +663,8 @@ pub fn verify_after_upgrade(
             );
         }
     }
-    let ols_stability = crate::ols_stability_heal::run_ols_stability_heal_logged("post-upgrade verify");
+    let ols_stability =
+        crate::ols_stability_heal::run_ols_stability_heal_logged("post-upgrade verify");
     let ols_detail = format!(
         "{}; {}; {}",
         ols_stability.lsapi_heal, ols_stability.distress, ols_stability.timer

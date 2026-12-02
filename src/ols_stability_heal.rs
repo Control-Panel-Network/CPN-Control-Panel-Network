@@ -235,7 +235,8 @@ fn rewrite_site_vhost_lsapi(site: &SiteRecord, children: u32) -> Result<bool, St
         if !path.is_file() {
             continue;
         }
-        let prev = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let prev =
+            fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
         let (body, changed) = normalize_vhconf_lsapi(&prev, children);
         if changed && body != prev {
             fs::write(&path, &body).map_err(|e| format!("write {}: {e}", path.display()))?;
@@ -256,8 +257,8 @@ pub fn heal_all_site_lsapi_pools() -> Result<String, String> {
     let sites = list_sites()?;
     let mut touched = 0usize;
     for site in &sites {
-        let (cpu, mem) = crate::host_resource_limits::host_limits_for_account(&site.owner)
-            .unwrap_or((-1, -1));
+        let (cpu, mem) =
+            crate::host_resource_limits::host_limits_for_account(&site.owner).unwrap_or((-1, -1));
         let _ = cpu;
         let children = recommended_lsapi_children_for_site(mem);
         if rewrite_site_vhost_lsapi(site, children)? {
@@ -426,9 +427,7 @@ fn stderr_corruption_hits() -> usize {
 }
 
 fn kill_orphan_lsphp() -> usize {
-    let output = Command::new("ps")
-        .args(["-eo", "pid,ppid,comm"])
-        .output();
+    let output = Command::new("ps").args(["-eo", "pid,ppid,comm"]).output();
     let Ok(out) = output else {
         return 0;
     };
@@ -475,7 +474,7 @@ fn graceful_then_hard_ols_restart() -> String {
         }
     }
     std::thread::sleep(std::time::Duration::from_secs(5));
-  let _ = kill_orphan_lsphp();
+    let _ = kill_orphan_lsphp();
     restart_litespeed();
     format!("OLS restart after orphan cleanup ({orphans} lsphp SIGTERM)")
 }
