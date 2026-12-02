@@ -537,6 +537,10 @@ pub fn run_ols_stability_watch() -> Result<String, String> {
         Ok(msg) => parts.push(msg),
         Err(e) => parts.push(format!("distress remediation error: {e}")),
     }
+    match ensure_ols_stability_timer() {
+        Ok(msg) => parts.push(msg),
+        Err(e) => parts.push(format!("timer error: {e}")),
+    }
     let line = parts.join(" | ");
     append_watch_log(&line);
     Ok(line)
