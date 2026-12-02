@@ -760,6 +760,9 @@ pub async fn dashboard_page(
         let fallback_user = user.clone();
         let session_exp = crate::panel_hub_http::captured_session_exp(&http);
         let spa = crate::panel_spa_nav::request_wants_spa_fragment(&http);
+        // Full overview can exceed the hub budget on a cold host. Serve the fast
+        // shell immediately in that case; the degraded page auto-upgrades via SPA
+        // once caches are warm (login stays non-blocking).
         return crate::panel_hub_http::html_blocking_budget_or_fallback(
             crate::panel_hub_http::HUB_RENDER_BUDGET,
             move || {
