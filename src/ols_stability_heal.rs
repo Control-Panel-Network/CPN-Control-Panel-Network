@@ -208,11 +208,34 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
     (out, changed)
 }
 
+fn strip_all_lsapi_children_env_lines(conf: &str) -> (String, bool) {
+    let mut out = String::with_capacity(conf.len());
+    let mut changed = false;
+    for line in conf.lines() {
+        if line_is_lsapi_children_env(line.trim_start()) {
+            changed = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if conf.ends_with('\n') {
+        (out, changed)
+    } else {
+        while out.ends_with('\n') {
+            out.pop();
+        }
+        (out, changed)
+    }
+}
+
 /// Remove duplicate/conflicting LSAPI_CHILDREN lines inside each `extprocessor` lsapi block.
 pub fn normalize_vhconf_lsapi(conf: &str, children: u32) -> (String, bool) {
-    let mut out = String::with_capacity(conf.len() + 64);
-    let mut changed = false;
+    let (stripped, stripped_changed) = strip_all_lsapi_children_env_lines(conf);
+    let mut out = String::with_capacity(stripped.len() + 64);
+    let mut changed = stripped_changed;
     let mut i = 0usize;
+    let conf = stripped;
     while i < conf.len() {
         let rel = conf[i..]
             .find("extprocessor ")
