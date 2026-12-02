@@ -246,7 +246,7 @@ pub fn normalize_vhconf_lsapi(conf: &str, children: u32) -> (String, bool) {
         };
         let start = i + rel;
         out.push_str(&conf[i..start]);
-        let end = extprocessor_block_end(conf, start).unwrap_or(conf.len());
+        let end = extprocessor_block_end(&conf, start).unwrap_or(conf.len());
         let block = &conf[start..end];
         let (norm, ch) = normalize_lsapi_extprocessor_block(block, children);
         changed |= ch;
