@@ -186,17 +186,22 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
             had_maxconns = true;
             continue;
         }
+        if trimmed == "}" {
+            if !had_maxconns {
+                normalized.push_str(&maxconns_line(children, indent));
+                changed = true;
+            }
+            normalized.push_str(&lsapi_children_line(children, indent));
+            if prior_children != 1 {
+                changed = true;
+            }
+            normalized.push_str(line);
+            normalized.push('\n');
+            continue;
+        }
         normalized.push_str(line);
         normalized.push('\n');
     }
-    if prior_children != 1 {
-        changed = true;
-    }
-    if !had_maxconns {
-        normalized.push_str(&maxconns_line(children, indent));
-        changed = true;
-    }
-    normalized.push_str(&lsapi_children_line(children, indent));
     if prior_children != 1 || !block.contains(&want_env) {
         changed = true;
     }
