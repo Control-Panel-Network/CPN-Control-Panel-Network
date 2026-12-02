@@ -531,7 +531,10 @@ pub fn remediate_ols_distress_if_needed(force: bool) -> Result<String, String> {
             MIN_REMEDIATE_COOLDOWN_SECS.saturating_sub(elapsed)
         ));
     }
-    append_watch_log(&format!("remediate: {}", report.reason));
+    append_watch_log(&format!(
+        "remediate: {} (orphan_lsphp={} hot_workers={} stderr_hits={})",
+        report.reason, report.orphan_lsphp, report.hot_workers, report.stderr_hits
+    ));
     let msg = graceful_then_hard_ols_restart();
     save_remediation_state(&RemediationState {
         last_unix: now_unix(),
@@ -544,12 +547,8 @@ pub fn ensure_ols_stability_timer() -> Result<String, String> {
     if cfg!(windows) || !is_root() {
         return Ok("timer skipped (not Linux root)".into());
     }
-    let service = format!(
-        "[Unit]\nDescription=CPN OpenLiteSpeed stability watch\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/cpn ols-stability-watch\nNice=10\n"
-    );
-    let timer = format!(
-        "[Unit]\nDescription=CPN OpenLiteSpeed stability watch timer\n\n[Timer]\nOnBootSec=3min\nOnUnitActiveSec=5min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n"
-    );
+    let service = "[Unit]\nDescription=CPN OpenLiteSpeed stability watch\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/cpn ols-stability-watch\nNice=10\n".to_string();
+    let timer = "[Unit]\nDescription=CPN OpenLiteSpeed stability watch timer\n\n[Timer]\nOnBootSec=3min\nOnUnitActiveSec=5min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n".to_string();
     let svc_path = format!("/etc/systemd/system/{TIMER_NAME}.service");
     let timer_path = format!("/etc/systemd/system/{TIMER_NAME}.timer");
     fs::write(&svc_path, service).map_err(|e| format!("write service: {e}"))?;
