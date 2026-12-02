@@ -379,4 +379,29 @@ mod tests {
             assert!(msg.contains("External mail mode"));
         });
     }
+
+    #[test]
+    fn known_domains_publish_skips_mail_off_subdomain() {
+        with_test_data_dir(|| {
+            use crate::panel_ops_mail_onboarding::{
+                MailMode, MailOnboarding, save_mail_onboarding,
+            };
+            use crate::sites::create_site;
+            create_site("example.com", "admin", None, None, None).unwrap();
+            create_site("blog.example.com", "admin", None, None, None).unwrap();
+            let mut cfg = MailOnboarding::default();
+            cfg.mail_mode = MailMode::Local;
+            cfg.hostname = "mail.example.com".into();
+            save_mail_onboarding(cfg).unwrap();
+            let msg = provision_mail_dns_for_known_domains();
+            assert!(
+                msg.contains("example.com") || msg.contains("warn `example.com`"),
+                "expected apex publish attempt in: {msg}"
+            );
+            assert!(
+                !msg.contains("blog.example.com"),
+                "mail-off sub-domain must not be published: {msg}"
+            );
+        });
+    }
 }
