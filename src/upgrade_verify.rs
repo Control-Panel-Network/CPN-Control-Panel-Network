@@ -663,6 +663,19 @@ pub fn verify_after_upgrade(
             );
         }
     }
+    let ols_stability = crate::ols_stability_heal::run_ols_stability_heal_logged("post-upgrade verify");
+    let ols_detail = format!(
+        "{}; {}; {}",
+        ols_stability.lsapi_heal, ols_stability.distress, ols_stability.timer
+    );
+    eprintln!("cpn-installer: upgrade verify: {ols_detail}");
+    push(
+        &mut report,
+        "openlitespeed.stability",
+        true,
+        ols_detail.chars().take(500).collect::<String>(),
+        false,
+    );
 
     // Docker: default leave stacks alone; verify previously running CPN-managed ones.
     let docker = panel_ops_docker::docker_status();

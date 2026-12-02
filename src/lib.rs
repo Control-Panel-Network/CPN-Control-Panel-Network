@@ -504,6 +504,7 @@ pub mod panel_site_tools_routes;
 pub mod panel_site_tools_security;
 pub mod panel_site_vhost_secure;
 pub mod panel_site_vhost_wire;
+pub mod ols_stability_heal;
 pub mod panel_sogo_proxy;
 pub mod panel_spa_nav;
 pub mod panel_static_assets;

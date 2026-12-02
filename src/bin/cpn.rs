@@ -163,6 +163,9 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
+    /// OpenLiteSpeed LSAPI pool + distress watch (systemd timer target)
+    #[command(name = "ols-stability-watch")]
+    OlsStabilityWatch,
     /// Uninstall CPN from this host (same as `cpn-installer --uninstall`)
     Uninstall {
         /// Skip confirmation prompts
@@ -423,6 +426,7 @@ fn run() -> Result<(), String> {
             );
             println!("panel-migrate  Detect, copy, and remove another hosting panel");
             println!("bandwidth-reset  Reset monthly site bandwidth ledgers (timer: 0 0 1 * *)");
+            println!("ols-stability-watch  OLS LSAPI pool normalize + distress remediation");
             println!("uninstall Remove CPN from this host (see cpn-installer --uninstall)");
             println!("version  Print CLI version");
             println!("list     List command groups (this output)");
@@ -437,6 +441,14 @@ fn run() -> Result<(), String> {
                 Err(err) => Err(err),
             }
         }
+        Commands::OlsStabilityWatch => match cpn_installer::ols_stability_heal::run_ols_stability_watch()
+        {
+            Ok(msg) => {
+                println!("{msg}");
+                Ok(())
+            }
+            Err(err) => Err(err),
+        },
         Commands::PanelMigrate { command } => cpn_installer::cli_panel_migrate::run(command),
         Commands::Doctor {
             command,

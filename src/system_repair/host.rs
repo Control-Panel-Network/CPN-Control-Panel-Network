@@ -14,6 +14,7 @@ use std::process::Command;
 pub const HOST_HEAL_IDS: &[&str] = &[
     "firewall",
     "openlitespeed",
+    "openlitespeed.stability",
     "httpd",
     "phpmyadmin",
     "docker.engine",
@@ -389,16 +390,43 @@ pub fn heal_openlitespeed() -> HealResult {
         }
     }
     match litespeed_stack::repair_openlitespeed() {
-        Ok(message) => HealResult {
-            heal_id: "openlitespeed".into(),
-            ok: true,
-            message,
-        },
+        Ok(message) => {
+            let stability = heal_openlitespeed_stability();
+            HealResult {
+                heal_id: "openlitespeed".into(),
+                ok: true,
+                message: format!("{message}; {}", stability.message),
+            }
+        }
         Err(message) => HealResult {
             heal_id: "openlitespeed".into(),
             ok: false,
             message,
         },
+    }
+}
+
+pub fn heal_openlitespeed_stability() -> HealResult {
+    #[cfg(unix)]
+    {
+        if unsafe { libc::geteuid() } != 0 {
+            return HealResult {
+                heal_id: "openlitespeed.stability".into(),
+                ok: false,
+                message: "requires root".into(),
+            };
+        }
+    }
+    let summary = crate::ols_stability_heal::run_ols_stability_heal_logged("system repair");
+    let ok = !summary.lsapi_heal.to_ascii_lowercase().contains("error")
+        && !summary.distress.to_ascii_lowercase().contains("error");
+    HealResult {
+        heal_id: "openlitespeed.stability".into(),
+        ok,
+        message: format!(
+            "{}; {}; {}",
+            summary.lsapi_heal, summary.distress, summary.timer
+        ),
     }
 }
 

@@ -1082,6 +1082,9 @@ async fn main() -> std::io::Result<()> {
         cpn_installer::mail_light_heal::run_light_email_heal_logged("panel start");
     });
     std::thread::spawn(|| {
+        let _ = cpn_installer::ols_stability_heal::run_ols_stability_heal_logged("panel start");
+    });
+    std::thread::spawn(|| {
         if let Err(error) = cpn_installer::host_resource_limits::heal_host_resources() {
             cpn_installer::upgrade_tip_log::log_tagged_main_only("host-resources", "warn", &error);
         }
