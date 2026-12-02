@@ -163,6 +163,7 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
     let mut changed = false;
     let mut had_children = false;
     let mut had_maxconns = false;
+    let mut children_value_ok = false;
     for line in block.lines() {
         let trimmed = line.trim_start();
         let indent_len = line.len().saturating_sub(trimmed.len());
@@ -171,6 +172,13 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
         }
         if line_is_lsapi_children_env(trimmed) {
             had_children = true;
+            let want = format!("LSAPI_CHILDREN={children}");
+            if trimmed.contains(&want) {
+                children_value_ok = true;
+                normalized.push_str(line);
+                normalized.push('\n');
+                continue;
+            }
             changed = true;
             continue;
         }
@@ -186,12 +194,14 @@ fn normalize_lsapi_extprocessor_block(block: &str, children: u32) -> (String, bo
         normalized.push_str(line);
         normalized.push('\n');
     }
-    if had_children || !normalized.contains("LSAPI_CHILDREN=") {
+    if !children_value_ok {
         if !had_maxconns {
             normalized.push_str(&maxconns_line(children, indent));
         }
         normalized.push_str(&lsapi_children_line(children, indent));
         changed = true;
+    } else if had_children && changed {
+        // Stripped stale children lines; keep the single good value already appended.
     }
     let out = if block.ends_with('\n') {
         normalized
