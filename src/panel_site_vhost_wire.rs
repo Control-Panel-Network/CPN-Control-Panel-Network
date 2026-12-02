@@ -16,7 +16,7 @@ use std::process::Command;
 
 const HTTPD_CONF: &str = "/usr/local/lsws/conf/httpd_config.conf";
 
-fn safe_vhost_name(domain: &str) -> String {
+pub(crate) fn safe_vhost_name(domain: &str) -> String {
     domain
         .chars()
         .map(|c| {
@@ -64,6 +64,7 @@ fn ols_vhconf(
     .find(|p| Path::new(p).is_file())
     .unwrap_or("/usr/local/lsws/lsphp85/bin/lsphp");
     let mem = mem_limit_m(caps.memory_mb);
+    let children = crate::ols_stability_heal::recommended_lsapi_children_for_site(caps.memory_mb);
     let ext_user = unix_user
         .map(|u| format!("  extUser                   {u}\n"))
         .unwrap_or_default();
@@ -93,8 +94,8 @@ fn ols_vhconf(
          extprocessor lsphp {{\n\
            type                    lsapi\n\
            address                 uds://tmp/lshttpd/cpn-lsphp.sock\n\
-           maxConns                35\n\
-           env                     LSAPI_CHILDREN=35\n\
+           maxConns                {children}\n\
+           env                     LSAPI_CHILDREN={children}\n\
            initTimeout             60\n\
            retryTimeout            0\n\
            persistConn             1\n\
@@ -123,6 +124,7 @@ fn ols_vhconf(
            }}\n\
          }}\n\
          {rewrite}",
+        children = children,
         mem = mem,
         ext_user = ext_user,
         denies = denies,
@@ -136,9 +138,13 @@ fn soft_secure_existing_vhconf(
     docroot: &str,
     access_log: &str,
     error_log: &str,
+    memory_mb: i64,
 ) -> String {
     let patched = patch_vhconf_log_paths(prev, access_log, error_log);
-    ensure_sensitive_denies_in_vhconf(&patched, docroot)
+    let secured = ensure_sensitive_denies_in_vhconf(&patched, docroot);
+    let children = crate::ols_stability_heal::recommended_lsapi_children_for_site(memory_mb);
+    let (normalized, _) = crate::ols_stability_heal::normalize_vhconf_lsapi(&secured, children);
+    normalized
 }
 
 fn is_rich_vhost_file(path: &Path) -> bool {
@@ -186,7 +192,7 @@ fn rewrite_site_vhost_log_confs(
                 },
             )
         } else {
-            soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s)
+            soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s, mem)
         };
         if prev == body {
             continue;
@@ -558,6 +564,7 @@ context / {
             "/home/ex/app",
             "/home/ex/logs/app/access.log",
             "/home/ex/logs/app/error.log",
+            -1,
         );
         assert!(out.contains("context /api/"));
         assert!(out.contains("context /logs/"));
@@ -586,6 +593,7 @@ context / {
             "/home/apex/child.example",
             "/home/apex/logs/child.example/access.log",
             "/home/apex/logs/child.example/error.log",
+            -1,
         );
         assert!(out.contains("/home/apex/logs/child.example/error.log"));
         assert!(out.contains("/home/apex/logs/child.example/access.log"));
@@ -643,7 +651,7 @@ context / {
         );
         let access_s = access.display().to_string();
         let error_s = error.display().to_string();
-        let out = soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s);
+        let out = soft_secure_existing_vhconf(&prev, &site.docroot, &access_s, &error_s, -1);
         assert!(out.contains(&access_s) || out.contains(&access_s.replace('\\', "/")));
         assert!(out.contains("context /api/"));
         assert!(out.contains("context /logs/"));
