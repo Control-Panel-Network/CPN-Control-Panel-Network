@@ -125,6 +125,7 @@ pub mod mail_home_layout;
 pub mod mail_hosted_domains;
 pub mod mail_legacy_sql;
 pub mod mail_light_heal;
+pub mod mail_orphan_subdomain_dns;
 pub mod mail_outbound;
 pub mod mail_postfix_detect;
 pub mod mail_postfix_maps;
