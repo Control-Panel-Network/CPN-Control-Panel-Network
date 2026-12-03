@@ -296,6 +296,7 @@ fn manage_body(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn cloudflare_dns_page(
     tab: &str,
     api_sub: &str,
