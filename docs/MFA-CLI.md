@@ -70,14 +70,19 @@ sudo cpn mfa clear --username shadows --yes
 
 **Flags:** `--username` (required).
 
-**Effect:** Creates a short-lived, single-use enroll token for that username (replaces any prior unused token for the same user). Writes the HTTPS enroll URL to a mode-600 temp file and prints:
+**Effect:** Creates a short-lived, single-use enroll token for that username (replaces any prior unused token for the same user). Writes the HTTPS enroll URL to a **new** mode-600 temp file on every run (`/tmp/cpn-mfa-enroll-url-<pid>.txt`; the PID suffix changes each time) and prints:
 
-- `enroll_url_file=` (path to the mode-600 file; contents are `# expires_at_unix=` / `# expires_in_secs=` comments plus the primary-panel HTTPS URL)
-- `expires_in_secs=` (**900** = 15 minutes; absolute `expires_at_unix` is only inside the file)
-- operator `note=` about desktop browser / HTTPS / RP ID
+- `note=` (each run mints a new link and invalidates any prior unused link)
+- `prior_unused_link_replaced=yes` when a still-valid unused link was replaced
+- `expires_in_secs=` (**900** = 15 minutes)
+- `expires_at_utc=` (human-readable absolute expiry, UTC)
+- `browser_hint=` about desktop browser / HTTPS / RP ID
+- `warning=` to **cat the enroll_url_file from this run only** (older `/tmp/cpn-mfa-enroll-url-*.txt` files keep old tokens)
+- `enroll_url_file=` (path to the mode-600 file; printed near the end of stdout)
+- `action=` copy-paste `sudo cat "<path>"` for this run
 - optional `warning=` when `panel_public_url` is unset
 
-Username and the raw URL/token are not printed on stdout (CodeQL cleartext-logging).
+The file holds comment headers (`expires_at_unix`, `expires_at_utc`, file-path hints) plus the primary-panel HTTPS URL. Username and the raw URL/token are not printed on stdout (CodeQL cleartext-logging).
 
 **Fails when:** account is disabled (enable first with `sudo cpn account enable --username shadows --yes`).
 
@@ -86,10 +91,11 @@ Username and the raw URL/token are not printed on stdout (CodeQL cleartext-loggi
 #### Safe operator usage (enroll links)
 
 1. On the server: `sudo cpn mfa enroll-url --username shadows`.
-2. Read `enroll_url_file=` (for example `sudo cat` the path) and copy the URL.
-3. Open it on a **desktop** browser by pasting into the **address bar** (or open from the same SSH/client path that does not fetch URLs for previews).
-4. Complete **Continue to Security** (or the confirm step your build shows), then enroll passkey and/or TOTP in the panel.
-5. Verify: `sudo cpn passkey list --username shadows` and/or `sudo cpn totp status --username shadows`.
+2. Run the `action=` line from **this** output (or `sudo cat` the **new** `enroll_url_file=` path). Do not reuse a path from an earlier run; old temp files still contain the old URL, which is invalid after a newer `enroll-url`.
+3. Copy the HTTPS URL from that file and open it on a desktop within 15 minutes.
+4. Open it on a **desktop** browser by pasting into the **address bar** (or open from the same SSH/client path that does not fetch URLs for previews).
+5. Complete **Continue to Security** (or the confirm step your build shows), then enroll passkey and/or TOTP in the panel.
+6. Verify: `sudo cpn passkey list --username shadows` and/or `sudo cpn totp status --username shadows`.
 
 | Rule | Detail |
 |---|---|

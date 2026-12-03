@@ -230,4 +230,20 @@ mod tests {
             assert!(!has_pending_mfa_enroll_token("admin"));
         });
     }
+
+    #[test]
+    fn enroll_token_new_run_replaces_prior_unused() {
+        with_test_data_dir(|| {
+            seed_admin();
+            let (raw_first, _) = create_mfa_enroll_token("admin").expect("create first");
+            let (raw_second, _) = create_mfa_enroll_token("admin").expect("create second");
+            assert_ne!(raw_first, raw_second);
+            assert!(
+                peek_mfa_enroll_token(&raw_first).is_none(),
+                "replaced unused token must not peek"
+            );
+            assert!(peek_mfa_enroll_token(&raw_second).is_some());
+            assert!(has_pending_mfa_enroll_token("admin"));
+        });
+    }
 }
