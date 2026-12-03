@@ -23,6 +23,7 @@ pub struct IntegrityReport {
 }
 
 impl IntegrityReport {
+    /// RPM package apply: on-disk files must match the RPM database (`rpm -V`) and version.
     pub fn ok_for_expected(&self, expected: &str) -> bool {
         if !self.rpm_verify_ok {
             return false;
@@ -37,6 +38,23 @@ impl IntegrityReport {
         }
         true
     }
+
+    /// Source/prebuilt tip: binary version and embedded commit SHA; `rpm -V` drift is expected.
+    pub fn ok_for_tip_source(&self, expected_version: &str, expected_sha: &str) -> bool {
+        let want = normalize_version(expected_version);
+        let Some(disk) = self.disk_version.as_deref() else {
+            return false;
+        };
+        if normalize_version(disk) != want {
+            return false;
+        }
+        disk_sha_matches_expected(expected_sha)
+    }
+}
+
+fn disk_sha_matches_expected(expected_sha: &str) -> bool {
+    let found = build_meta::sha_embedded_in_binary(installer_path()).unwrap_or_default();
+    build_meta::sha_equal(&found, expected_sha)
 }
 
 fn installer_path() -> &'static Path {
@@ -201,6 +219,38 @@ pub async fn verify_expected_version(expected: &str) -> Result<(), String> {
     ))
 }
 
+pub async fn verify_tip_source_after_install(
+    expected_version: &str,
+    expected_sha: &str,
+) -> Result<(), String> {
+    let report = assess_integrity(Some(expected_version));
+    if report.ok_for_tip_source(expected_version, expected_sha) {
+        return Ok(());
+    }
+    let want = normalize_version(expected_version);
+    let mut parts = Vec::new();
+    if report.disk_version.as_deref().map(normalize_version).as_deref() != Some(want.as_str()) {
+        parts.push(format!(
+            "disk binary version {:?} does not match expected {}",
+            report.disk_version, want
+        ));
+    } else if !disk_sha_matches_expected(expected_sha) {
+        parts.push(format!(
+            "embedded commit SHA does not match tip {}",
+            build_meta::short_sha(expected_sha)
+        ));
+    }
+    if parts.is_empty() {
+        parts.push("tip source verify failed (unknown)".into());
+    }
+    Err(format!(
+        "Installer binary does not match tip {} ({}) after source install ({})",
+        build_meta::short_sha(expected_sha),
+        want,
+        parts.join("; ")
+    ))
+}
+
 pub async fn heal_with_replacepkgs_if_needed(
     rpm_path: &str,
     expected_version: &str,
@@ -238,6 +288,35 @@ mod tests {
         };
         assert!(report.ok_for_expected("v1.4.15"));
         assert!(!report.ok_for_expected("1.4.14"));
+    }
+
+    #[test]
+    fn tip_source_ignores_rpm_verify_when_version_matches() {
+        let report = IntegrityReport {
+            ok: false,
+            rpm_verify_ok: false,
+            rpm_verify_detail: "S.5....T. /usr/bin/cpn-installer".into(),
+            disk_version: Some("1.4.16".into()),
+            rpm_version: Some("1.4.16".into()),
+            versions_aligned: false,
+            summary: String::new(),
+        };
+        assert!(!report.ok_for_expected("1.4.16"));
+        assert!(!report.ok_for_tip_source("1.4.16", "52996c94c1326d17e7c7c7a79e788cc1bd84070f"));
+    }
+
+    #[test]
+    fn rpm_path_requires_rpm_verify_ok() {
+        let report = IntegrityReport {
+            ok: false,
+            rpm_verify_ok: false,
+            rpm_verify_detail: "drift".into(),
+            disk_version: Some("1.4.16".into()),
+            rpm_version: Some("1.4.16".into()),
+            versions_aligned: true,
+            summary: String::new(),
+        };
+        assert!(!report.ok_for_expected("1.4.16"));
     }
 
     #[cfg(unix)]

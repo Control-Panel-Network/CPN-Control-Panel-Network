@@ -8,7 +8,9 @@ use crate::manifest::{
 use crate::model::{MaintenanceAction, MaintenancePlan, MaintenanceRequest};
 use crate::releases::{self, CpnRelease, compare_versions, is_retag_migration, normalize_version};
 use crate::upgrade_reload::{schedule_apply_reload, will_schedule_reload};
-use crate::upgrade_tip_run::{apply_migrations, post_install_cleanup, verify_installer_binary};
+use crate::upgrade_tip_run::{
+    apply_migrations, post_install_cleanup, verify_installer_binary, InstallerBinaryVerify,
+};
 use std::cmp::Ordering;
 use std::path::Path;
 use std::sync::Arc;
@@ -420,7 +422,13 @@ async fn run_maintenance_inner(
         }
     }
 
-    verify_installer_binary(&state, Some(&release.version)).await?;
+    verify_installer_binary(
+        &state,
+        Some(InstallerBinaryVerify::AfterRpmPackage {
+            expected_version: &release.version,
+        }),
+    )
+    .await?;
 
     if matches!(
         request.action,
