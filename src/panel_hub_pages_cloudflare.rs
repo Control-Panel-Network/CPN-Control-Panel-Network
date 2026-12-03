@@ -298,6 +298,7 @@ fn manage_body(
 
 pub fn cloudflare_dns_page(
     tab: &str,
+    api_sub: &str,
     domain: &str,
     records: Result<Vec<CfDnsRecord>, String>,
     table_opts: &CfTableOpts,
@@ -306,7 +307,7 @@ pub fn cloudflare_dns_page(
     error: Option<&str>,
 ) -> String {
     let body = if tab == "api" {
-        api_settings_body(listen_port, &tab_bar("api"))
+        api_settings_body(listen_port, &tab_bar("api"), api_sub)
     } else {
         manage_body(domain, records, table_opts, None)
     };
