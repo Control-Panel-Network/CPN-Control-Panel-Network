@@ -7,18 +7,18 @@ use crate::panel_hub_http::{
 };
 use crate::panel_hub_pages_cloudflare::{cloudflare_dns_page, preferred_manage_domain};
 use crate::panel_hub_pages_cloudflare_api::{api_settings_url, normalize_api_sub};
-use crate::panel_ops_cloudflare::{load_cloudflare, save_cloudflare_sync_local};
-use crate::panel_ops_cloudflare_oauth::oauth_public;
 use crate::panel_hub_pages_cloudflare_pager::manage_list_url;
 use crate::panel_hub_routes_cloudflare_forms::{
     CfAddForm, CfDomainForm, CfProxyForm, CfQuery, CfRecordForm, CfUpdateForm, manage_back,
     opts_from_form, parse_optional_u16, table_opts_from_query,
 };
 use crate::panel_ops_cloudflare::save_cloudflare_settings;
+use crate::panel_ops_cloudflare::{load_cloudflare, save_cloudflare_sync_local};
 use crate::panel_ops_cloudflare_api::{
     create_dns_record, delete_dns_record, list_dns_records, set_proxy,
     sync_local_zone_to_cloudflare, update_dns_record,
 };
+use crate::panel_ops_cloudflare_oauth::oauth_public;
 use crate::panel_ops_cloudflare_oauth::{
     begin_oauth_connect, disconnect_oauth, finish_oauth_callback, save_oauth_client,
 };
@@ -142,7 +142,9 @@ pub async fn cloudflare_settings_post(
         redirect_notice(
             &back,
             None,
-            Some("Disconnect Cloudflare OAuth on the Connect tab before saving a manual API token."),
+            Some(
+                "Disconnect Cloudflare OAuth on the Connect tab before saving a manual API token.",
+            ),
         )
     } else {
         let current = load_cloudflare();

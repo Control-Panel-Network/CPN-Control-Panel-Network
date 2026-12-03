@@ -1,7 +1,7 @@
 //! Cloudflare DNS API Settings tab (OAuth + optional manual token fallback).
 
 use crate::panel_ops_cloudflare::{cloudflare_public, format_verify_time};
-use crate::panel_ops_cloudflare_oauth::{oauth_public, DEFAULT_SCOPES};
+use crate::panel_ops_cloudflare_oauth::{DEFAULT_SCOPES, oauth_public};
 
 fn html_escape(value: &str) -> String {
     value
