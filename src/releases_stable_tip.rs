@@ -145,7 +145,13 @@ pub async fn resolve_running_sha(
     installed_tag: &str,
     manifest_source_commit: Option<&str>,
 ) -> (Option<String>, String) {
-    if let Some(embedded) = Some(build_meta::embedded_git_sha()).filter(|s| !s.is_empty()) {
+    let (disk, disk_src) = build_meta::resolve_display_git_sha();
+    if let Some(sha) = disk {
+        return (Some(sha), disk_src.to_string());
+    }
+    if let Some(embedded) = Some(build_meta::embedded_git_sha())
+        .filter(|s| !s.is_empty() && build_meta::looks_like_git_sha(s))
+    {
         return (Some(embedded.to_string()), "build".into());
     }
     if let Some(manifest) = manifest_source_commit

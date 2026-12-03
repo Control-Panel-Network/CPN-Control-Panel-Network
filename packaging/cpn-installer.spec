@@ -1,5 +1,5 @@
 Name:           cpn-installer
-Version:        1.4.15
+Version:        1.4.16
 Release:        1%{?dist}
 Summary:        Instalador de CPN Server Panel
 License:        GPL-3.0-only

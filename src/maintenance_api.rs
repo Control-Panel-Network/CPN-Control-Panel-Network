@@ -19,6 +19,12 @@ use std::sync::Arc;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+fn running_binary_version() -> String {
+    crate::build_meta::resolve_installed_binary_version()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| VERSION.to_string())
+}
+
 fn is_root() -> bool {
     #[cfg(unix)]
     {
@@ -63,11 +69,16 @@ pub async fn load_maintenance_info() -> MaintenanceInfo {
 
 pub async fn load_maintenance_info_with_options(force_network: bool) -> MaintenanceInfo {
     // Clear phantom 1.0.0/1.0.1 manifest when live RPM (or binary-only tip) is already 0.2.x.
-    let _ = reconcile_stale_package_identity(VERSION);
-    let existing = detect_existing_install(VERSION);
-    let check =
-        releases::version_check_with_options(VERSION, &existing.package_version, force_network)
-            .await;
+    let running_version = running_binary_version();
+    let _ = reconcile_stale_package_identity(&running_version);
+    let existing = detect_existing_install(&running_version);
+    let integrity = crate::upgrade_rpm_integrity::assess_integrity(None);
+    let check = releases::version_check_with_options(
+        &running_version,
+        &existing.package_version,
+        force_network,
+    )
+    .await;
     let now_unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_secs())
@@ -93,7 +104,7 @@ pub async fn load_maintenance_info_with_options(force_network: bool) -> Maintena
     MaintenanceInfo {
         existing_install: existing.detected,
         installed_version: existing.package_version,
-        running_version: VERSION.into(),
+        running_version: running_version.clone(),
         latest_version: check.latest_version.clone(),
         latest_tag: check.latest_tag.clone(),
         update_available: check.update_available,
@@ -128,6 +139,12 @@ pub async fn load_maintenance_info_with_options(force_network: bool) -> Maintena
         stable_update_available: check.stable_update_available,
         release_update_available: check.release_update_available,
         tip_check_error: check.tip_check_error,
+        installer_integrity_ok: Some(integrity.ok),
+        installer_integrity_note: if integrity.ok {
+            None
+        } else {
+            Some(integrity.summary)
+        },
     }
 }
 
@@ -373,6 +390,8 @@ pub async fn start_maintenance(
             stable_update_available: false,
             release_update_available: false,
             tip_check_error: None,
+            installer_integrity_ok: None,
+            installer_integrity_note: None,
         });
     }
     crate::upgrade_busy::mark_job_started();
