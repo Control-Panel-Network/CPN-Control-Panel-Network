@@ -5,7 +5,7 @@ use crate::account_mfa_enroll_token::{
     MFA_ENROLL_TOKEN_TTL_SECS, create_mfa_enroll_token, has_pending_mfa_enroll_token,
 };
 use crate::account_mgmt::find_account;
-use crate::account_passkeys::passkey_count;
+use crate::account_passkeys::{format_passkey_timestamp, passkey_count};
 use crate::account_security::needs_mfa_enrollment;
 use crate::cli_common::write_mode600_temp_file;
 use crate::cli_panel::resolve_panel_url_info;
@@ -66,16 +66,18 @@ pub fn run(
             if crate::account_lifecycle::account_is_disabled(&username) {
                 return Err("Account is disabled; enable it before issuing an enroll link.".into());
             }
+            let had_prior_unused = has_pending_mfa_enroll_token(&username);
             let (raw, expires_at) = create_mfa_enroll_token(&username)?;
+            let expires_display = format_passkey_timestamp(expires_at);
             let info = resolve_panel_url_info();
             let base = info.primary_base.trim_end_matches('/');
             let enroll_url = format!("{base}/account/security/enroll-cli?token={raw}");
             // Write the enroll URL (and absolute expiry) to a mode-600 file.
-            // Never print username, token, URL, or expires_at on stdout (CodeQL
+            // Never print username, token, or full enroll URL on stdout (CodeQL
             // rust/cleartext-logging #175/#176/#177 traces create_mfa_enroll_token
             // into println sinks).
             let file_body = format!(
-                "# expires_at_unix={expires_at}\n# expires_in_secs={MFA_ENROLL_TOKEN_TTL_SECS}\n{enroll_url}"
+                "# created_for_this_run_only=yes\n# expires_at_unix={expires_at}\n# expires_at_utc={expires_display}\n# expires_in_secs={MFA_ENROLL_TOKEN_TTL_SECS}\n# hint=Each CLI run writes a NEW file; old /tmp/cpn-mfa-enroll-url-*.txt paths hold OLD (invalid) links.\n{enroll_url}"
             );
             let path = write_mode600_temp_file("cpn-mfa-enroll-url", &file_body)?;
             crate::panel_audit_cli::record_cli(
@@ -84,16 +86,27 @@ pub fn run(
                 true,
                 &format!("ttl_secs={MFA_ENROLL_TOKEN_TTL_SECS}"),
             );
-            println!("enroll_url_file={}", path.display());
-            println!("expires_in_secs={MFA_ENROLL_TOKEN_TTL_SECS}");
             println!(
-                "note=Open enroll_url_file in a desktop browser (Windows Hello / passkeys need HTTPS and a matching RP ID hostname; loopback or http://IP may fail WebAuthn)"
+                "note=Each run mints a NEW enroll link and invalidates any prior unused link for this account."
+            );
+            if had_prior_unused {
+                println!("prior_unused_link_replaced=yes");
+            }
+            println!("expires_in_secs={MFA_ENROLL_TOKEN_TTL_SECS}");
+            println!("expires_at_utc={expires_display}");
+            println!(
+                "browser_hint=Open the HTTPS link from enroll_url_file in a desktop browser (Windows Hello / passkeys need HTTPS and a matching RP ID hostname; loopback or http://IP may fail WebAuthn)"
             );
             if info.panel_public_url.is_none() && info.panel_hostname.is_none() {
                 println!(
                     "warning=panel_public_url is unset; set `cpn network public-url` for reliable passkey RP ID outside local tests"
                 );
             }
+            println!(
+                "warning=Always cat the enroll_url_file path from THIS run. Older /tmp/cpn-mfa-enroll-url-*.txt files keep expired or replaced tokens."
+            );
+            println!("enroll_url_file={}", path.display());
+            println!("action=On this server: sudo cat \"{}\"", path.display());
             Ok(())
         }
         MfaCommands::Clear { username, yes } => {
