@@ -36,6 +36,10 @@ fi
 "$engine" pull "$image"
 "$engine" run --rm \
   -e DEBIAN_FRONTEND=noninteractive \
+  -e GITHUB_SHA="${GITHUB_SHA:-}" \
+  -e CPN_GIT_SHA="${GITHUB_SHA:-}" \
+  -e CPN_BUILD_SHA="${GITHUB_SHA:-}" \
+  -e CPN_REQUIRE_BUILD_SHA="${CPN_REQUIRE_BUILD_SHA:-}" \
   -v "${project_dir}:/src:${mount_opts}" \
   -w /src \
   "$image" \

@@ -230,6 +230,10 @@ pub fn version_page_script(can_manage: bool) -> String {
       }} else if (runVer && instVer) {{
         note = "Packaged install differs from the running binary.";
       }}
+      if (info && info.installer_integrity_ok === false && info.installer_integrity_note) {{
+        note = (note ? note + " " : "") + "Package integrity check failed: "
+          + info.installer_integrity_note + " Run Repair for the target release.";
+      }}
       if (divergeEl) divergeEl.textContent = note;
       setRowVisible("cpn-version-row-diverge", !!note);
     }}

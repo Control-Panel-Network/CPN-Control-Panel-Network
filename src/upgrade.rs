@@ -420,7 +420,7 @@ async fn run_maintenance_inner(
         }
     }
 
-    verify_installer_binary(&state).await?;
+    verify_installer_binary(&state, Some(&release.version)).await?;
 
     if matches!(
         request.action,

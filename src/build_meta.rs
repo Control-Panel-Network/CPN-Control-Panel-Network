@@ -1,6 +1,7 @@
 //! Compile-time panel build metadata (git SHA).
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Marker bytes compiled into the panel ELF so commit-upgrade can verify the SHA.
 /// `#[used]` keeps the prefix visible to `strings` under thin LTO.
@@ -279,6 +280,95 @@ pub fn looks_like_git_sha(value: &str) -> bool {
     let trimmed = value.trim();
     let len = trimmed.len();
     (7..=40).contains(&len) && trimmed.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+/// User-agent version strings compiled into release ELFs (`CPN-Installer/x.y.z`).
+pub fn binary_user_agent_versions(path: &Path) -> Vec<String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => return Vec::new(),
+    };
+    let hay = String::from_utf8_lossy(&bytes);
+    let mut out = Vec::new();
+    let needle = "CPN-Installer/";
+    for chunk in hay.split(needle) {
+        let mut version = String::new();
+        for ch in chunk.chars() {
+            if ch.is_ascii_digit() || ch == '.' {
+                version.push(ch);
+            } else {
+                break;
+            }
+        }
+        if version.matches('.').count() >= 2
+            && !version.is_empty()
+            && !out.iter().any(|existing| existing == &version)
+        {
+            out.push(version);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Primary embedded semver from an on-disk installer binary (exactly one UA token expected).
+pub fn binary_embedded_package_version(path: &Path) -> Option<String> {
+    let versions = binary_user_agent_versions(path);
+    match versions.len() {
+        1 => Some(versions[0].clone()),
+        _ => None,
+    }
+}
+
+/// Git SHA from the on-disk installer ELF (stamped or compile-time marker).
+pub fn binary_on_disk_git_sha(path: &Path) -> Option<String> {
+    sha_embedded_in_binary(path)
+}
+
+/// Prefer a stamped on-disk SHA over an empty compile-time marker (release RPMs).
+pub fn resolve_display_git_sha() -> (Option<String>, &'static str) {
+    let compile = embedded_git_sha().trim();
+    let path = Path::new(crate::paths::installer_bin_path());
+    if let Some(disk) = binary_on_disk_git_sha(path).filter(|s| looks_like_git_sha(s)) {
+        if !compile.is_empty() && !sha_equal(compile, &disk) {
+            return (Some(disk), "binary-stamped");
+        }
+        return (Some(disk), "binary");
+    }
+    if !compile.is_empty() && looks_like_git_sha(compile) {
+        return (Some(compile.to_string()), "build");
+    }
+    (None, "unknown")
+}
+
+/// Installed panel semver via `cpn-installer --version` (returns the ELF on disk).
+pub fn installed_binary_version_cli(path: &Path) -> Option<String> {
+    let output = Command::new(path).arg("--version").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout
+        .lines()
+        .find(|line| line.contains("cpn-installer"))?
+        .trim();
+    let version = line
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('v');
+    if version.is_empty() {
+        None
+    } else {
+        Some(version.to_string())
+    }
+}
+
+/// Best-effort installed semver for Version UI and CLI status.
+pub fn resolve_installed_binary_version() -> Option<String> {
+    let path = Path::new(crate::paths::installer_bin_path());
+    installed_binary_version_cli(path).or_else(|| binary_embedded_package_version(path))
 }
 
 #[cfg(test)]

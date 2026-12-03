@@ -613,6 +613,7 @@ pub mod upgrade_busy;
 pub mod upgrade_cleanup;
 pub mod upgrade_pkg;
 pub mod upgrade_reload;
+pub mod upgrade_rpm_integrity;
 pub mod upgrade_session_log;
 pub mod upgrade_stack;
 pub mod upgrade_staging;

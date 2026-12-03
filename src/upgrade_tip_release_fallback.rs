@@ -282,7 +282,8 @@ pub async fn try_apply_matching_release_package(
             ),
         )
         .await;
-    let source = crate::upgrade_apply::apply_release(state, &release, false, false).await?;
+    let source = crate::upgrade_apply::apply_release(state, &release, true, false).await?;
+    crate::upgrade_rpm_integrity::verify_expected_version(&release.version).await?;
     let installer = Path::new(crate::manifest::installer_bin());
     crate::build_meta::overwrite_embedded_sha(installer, tip_sha)?;
     crate::upgrade_tip_verify::require_built_sha(installer, tip_sha)?;
@@ -291,7 +292,7 @@ pub async fn try_apply_matching_release_package(
         release.tag_name,
         crate::build_meta::short_sha(tip_sha)
     ));
-    Ok(Some((source, tip_version)))
+    Ok(Some((source, release.version.clone())))
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Release binary version drift and tip package fallback**: Release CI verifies that built `cpn-installer` / `cpn` ELFs embed exactly one `CPN-Installer/{Cargo.toml version}` user-agent string and (on tag builds) a readable `CPN_BUILD_SHA` for the tagged commit; RPM/DEB packaging writes `.cpn-git-sha` and exports `CPN_GIT_SHA` before `cargo build`. Package apply runs `rpm --replacepkgs` when NEVRA already matches but the on-disk ELF semver diverges, then refuses success if `--version` / embed still mismatches the release. Tip fallback records the release package version (not tip Cargo.toml alone) and falls back to source when embed checks fail. Version Management reads running semver from the on-disk installer and prefers stamped on-disk `CPN_BUILD_SHA` for the Running commit row when it differs from the compile-time embed.
+
 - **Panel host alias TLS on OpenLiteSpeed**: `cpn network enable-https` mapped every hostname to the shared `CPNPanel` vhost cert. Aliases with their own Let's Encrypt material now stay on their named vhost in `httpd_config.conf` so SNI matches Cloudflare Full/Strict (avoids HTTP 526 on alias login URLs).
 
 - **Panel mailbox password SQL update failed with MariaDB defaults file missing**: Password-based local MariaDB logins wrote a short-lived `--defaults-extra-file` and deleted it before the client process ran, so Change Password could report `Could not open required defaults file` after the registry save. The temp defaults file is now kept until the client exits.

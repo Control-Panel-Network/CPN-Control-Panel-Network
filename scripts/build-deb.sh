@@ -42,6 +42,29 @@ npm run bundle
 
 cd "$project_dir"
 bash "$project_dir/scripts/sync-version.sh"
+
+write_build_git_sha() {
+  local sha=""
+  if [[ -d "$project_dir/.git" ]]; then
+    sha="$(git -C "$project_dir" rev-parse HEAD 2>/dev/null || true)"
+  fi
+  if [[ -z "$sha" && -n "${GITHUB_SHA:-}" ]]; then
+    sha="$GITHUB_SHA"
+  fi
+  if [[ -z "$sha" ]]; then
+    if [[ -n "${CPN_REQUIRE_BUILD_SHA:-}" ]]; then
+      echo "Refusing DEB build: could not resolve git SHA (checkout or GITHUB_SHA required)." >&2
+      exit 1
+    fi
+    echo "warning: building without embedded git SHA; release CI must set GITHUB_SHA." >&2
+    return 0
+  fi
+  export CPN_GIT_SHA="$sha"
+  export CPN_BUILD_SHA="$sha"
+  printf '%s\n' "$sha" > "$project_dir/.cpn-git-sha"
+}
+write_build_git_sha
+
 cargo build --release --locked
 
 cargo_version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

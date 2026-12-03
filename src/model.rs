@@ -264,6 +264,11 @@ pub struct MaintenanceInfo {
     pub release_update_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_check_error: Option<String>,
+    /// False when `rpm -V` or on-disk `--version` diverges from packaged metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer_integrity_ok: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer_integrity_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

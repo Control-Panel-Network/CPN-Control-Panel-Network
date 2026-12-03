@@ -27,8 +27,11 @@ pub(crate) async fn post_install_cleanup(state: &AppState) {
     }
 }
 
-/// `cpn-installer --version` must succeed after apply.
-pub(crate) async fn verify_installer_binary(state: &AppState) -> Result<(), String> {
+/// `cpn-installer --version` must succeed after apply and match the target package.
+pub(crate) async fn verify_installer_binary(
+    state: &AppState,
+    expected_version: Option<&str>,
+) -> Result<(), String> {
     state
         .progress("testing", 92, "Verifying installer binary")
         .await;
@@ -42,6 +45,14 @@ pub(crate) async fn verify_installer_binary(state: &AppState) -> Result<(), Stri
         .unwrap_or(false);
     if !version_ok {
         return Err("Post-maintenance version check failed".into());
+    }
+    if let Some(expected) = expected_version {
+        crate::upgrade_rpm_integrity::verify_expected_version(expected)
+            .await
+            .map_err(|error| {
+                state.log(error.clone(), "error");
+                error
+            })?;
     }
     Ok(())
 }
@@ -138,7 +149,7 @@ pub(crate) async fn run_tip_maintenance(
         }
     }
 
-    verify_installer_binary(&state).await?;
+    verify_installer_binary(&state, Some(&tip.package_version)).await?;
 
     state
         .progress("verifying", 96, "Verifying services after upgrade")
