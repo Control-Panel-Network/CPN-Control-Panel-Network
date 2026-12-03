@@ -6,11 +6,13 @@
 
 use crate::listen_port::{DEFAULT_PORT, load_preferred_listen_port};
 use crate::litespeed_stack::{any_litespeed_installed, restart_litespeed};
+use crate::panel_host_aliases::load_panel_host_aliases;
 use crate::panel_https_acme::issue_panel_le_certificate;
 use crate::panel_https_front_config::{
     ACME_WEBROOT, CADDY_SNIPPET, HTTPD_CONF, NGINX_CONF, OLS_VH_NAME, caddy_panel_proxy_snippet,
     ensure_ols_https_listener, ensure_ols_panel_virtual_host, insert_map_before_catchall,
-    nginx_panel_proxy_conf, ols_panel_proxy_vhconf, retarget_panel_hostname_listener_maps,
+    nginx_panel_proxy_conf, ols_panel_proxy_vhconf, remap_panel_alias_to_named_vhost,
+    retarget_panel_hostname_listener_maps,
 };
 use crate::panel_network::{load_panel_hostname, save_panel_hostname, validate_panel_hostname};
 use crate::panel_public_url::save_panel_public_url;
@@ -195,6 +197,21 @@ fn configure_ols(
             "TLS certificate not present yet; HTTP :80 proxy is configured. Issue Let's Encrypt next."
                 .into(),
         );
+    }
+
+    for alias in load_panel_host_aliases() {
+        let (fullchain, privkey) = panel_cert_paths(&alias);
+        if !(fullchain.is_file() && privkey.is_file()) {
+            continue;
+        }
+        let next = remap_panel_alias_to_named_vhost(&conf, &alias);
+        if next != conf {
+            conf = next;
+            changed = true;
+            notes.push(format!(
+                "Panel host alias {alias} kept on its named vhost for SNI/TLS (not CPNPanel)"
+            ));
+        }
     }
 
     if changed {
