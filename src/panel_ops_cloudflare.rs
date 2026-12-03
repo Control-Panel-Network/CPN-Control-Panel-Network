@@ -261,6 +261,16 @@ pub fn persist_cloudflare(settings: &CloudflareSettings) -> Result<(), String> {
     Ok(())
 }
 
+/// Persist only the local-to-Cloudflare sync toggle (API Settings → Sync).
+pub fn save_cloudflare_sync_local(sync_local: bool) -> Result<String, String> {
+    let mut current = load_cloudflare();
+    current.sync_local = sync_local;
+    current.schema_version = 2;
+    current.updated_at_unix = now_unix();
+    persist_cloudflare(&current)?;
+    Ok("Sync preference saved".into())
+}
+
 /// Save API settings. Empty token keeps the existing secret.
 pub fn save_cloudflare_settings(
     auth_type: &str,

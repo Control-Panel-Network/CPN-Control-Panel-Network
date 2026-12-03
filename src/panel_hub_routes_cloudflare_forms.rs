@@ -9,6 +9,8 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 pub struct CfQuery {
     pub tab: Option<String>,
+    /// API Settings sub-tab: `connect`, `token`, or `sync`.
+    pub api_sub: Option<String>,
     pub domain: Option<String>,
     #[serde(rename = "type")]
     pub filter_type: Option<String>,
