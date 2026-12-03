@@ -1,5 +1,7 @@
 //! RPM/DEB/binary package apply helpers for upgrade/repair/retag.
 
+use crate::releases::normalize_version;
+use crate::upgrade_rpm_integrity::{assess_integrity, heal_with_replacepkgs_if_needed};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use tokio::process::Command;
@@ -22,14 +24,9 @@ fn cmd_failure_detail(tool: &str, output: &Output) -> String {
     }
 }
 
-async fn rpm_query_nevra(path: &str) -> Option<String> {
+async fn rpm_query_package_version(path: &str) -> Option<String> {
     let output = Command::new("rpm")
-        .args([
-            "-qp",
-            "--queryformat",
-            "%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}",
-            path,
-        ])
+        .args(["-qp", "--qf", "%{VERSION}", path])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -39,56 +36,42 @@ async fn rpm_query_nevra(path: &str) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    let nevra = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if nevra.is_empty() { None } else { Some(nevra) }
-}
-
-async fn rpm_nevra_installed(nevra: &str) -> bool {
-    Command::new("rpm")
-        .args(["-q", nevra])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-async fn rpm_query_vr(path: &str) -> Option<String> {
-    let output = Command::new("rpm")
-        .args(["-qp", "--qf", "%{VERSION}-%{RELEASE}", path])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let vr = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if vr.is_empty() { None } else { Some(vr) }
-}
-
-async fn rpm_installed_vr() -> Option<String> {
-    let output = Command::new("rpm")
-        .args(["-q", "--qf", "%{VERSION}-%{RELEASE}", "cpn-installer"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let vr = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if vr.is_empty() || vr.contains("not installed") {
+    let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if version.is_empty() {
         None
     } else {
-        Some(vr)
+        Some(normalize_version(&version))
     }
+}
+
+async fn package_already_matches_disk(path: &str, force: bool) -> bool {
+    if force {
+        return false;
+    }
+    let Some(expected) = rpm_query_package_version(path).await else {
+        return false;
+    };
+    let report = assess_integrity(Some(&expected));
+    report.ok_for_expected(&expected)
+}
+
+async fn finish_rpm_install(path: &str, expected_version: &str) -> Result<(), String> {
+    let expected = if expected_version == "unknown" {
+        rpm_query_package_version(path)
+            .await
+            .unwrap_or_else(|| expected_version.to_string())
+    } else {
+        expected_version.to_string()
+    };
+    if expected == "unknown" {
+        return Ok(());
+    }
+    heal_with_replacepkgs_if_needed(path, &expected).await?;
+    verify_expected_after_install(&expected).await
+}
+
+async fn verify_expected_after_install(expected_version: &str) -> Result<(), String> {
+    crate::upgrade_rpm_integrity::verify_expected_version(expected_version).await
 }
 
 /// Install or replace the `cpn-installer` RPM.
@@ -96,13 +79,18 @@ async fn rpm_installed_vr() -> Option<String> {
 /// When `allow_oldpackage` is true (retired `1.0.0`/`1.0.1` -> `0.2.x` retag),
 /// uses `rpm -Uvh --oldpackage` with erase+install fallback.
 pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Result<(), String> {
-    if let (Some(file_vr), Some(inst_vr)) = (rpm_query_vr(path).await, rpm_installed_vr().await)
-        && file_vr == inst_vr
-    {
+    let expected_version = rpm_query_package_version(path)
+        .await
+        .unwrap_or_else(|| "unknown".into());
+
+    if package_already_matches_disk(path, force).await {
         return Ok(());
     }
-    if let Some(file_nevra) = rpm_query_nevra(path).await
-        && rpm_nevra_installed(&file_nevra).await
+
+    if force
+        && heal_with_replacepkgs_if_needed(path, &expected_version)
+            .await
+            .is_ok()
     {
         return Ok(());
     }
@@ -117,7 +105,7 @@ pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Res
             .await
             .map_err(|error| format!("rpm --oldpackage failed: {error}"))?;
         if output.status.success() {
-            return Ok(());
+            return finish_rpm_install(path, &expected_version).await;
         }
         let _ = Command::new("rpm")
             .args(["-e", "--nodeps", "cpn-installer"])
@@ -135,12 +123,7 @@ pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Res
             .await
             .map_err(|error| format!("rpm reinstall after erase failed: {error}"))?;
         if output.status.success() {
-            return Ok(());
-        }
-        if let (Some(file_vr), Some(inst_vr)) = (rpm_query_vr(path).await, rpm_installed_vr().await)
-            && file_vr == inst_vr
-        {
-            return Ok(());
+            return finish_rpm_install(path, &expected_version).await;
         }
         return Err(format!(
             "{} (retag 1.0.x -> 0.2.x; rpm --oldpackage / erase+install)",
@@ -163,20 +146,10 @@ pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Res
         .await
         .map_err(|error| format!("dnf install failed: {error}"))?;
     if dnf_output.status.success() {
-        return Ok(());
-    }
-    if let (Some(file_vr), Some(inst_vr)) = (rpm_query_vr(path).await, rpm_installed_vr().await)
-        && file_vr == inst_vr
-    {
-        return Ok(());
-    }
-    if let Some(file_nevra) = rpm_query_nevra(path).await
-        && rpm_nevra_installed(&file_nevra).await
-    {
-        return Ok(());
+        return finish_rpm_install(path, &expected_version).await;
     }
     let rpm_output = Command::new("rpm")
-        .args(["-Uvh", "--force", path])
+        .args(["-Uvh", "--replacepkgs", "--force", path])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -184,12 +157,7 @@ pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Res
         .await
         .map_err(|error| format!("rpm upgrade failed: {error}"))?;
     if rpm_output.status.success() {
-        return Ok(());
-    }
-    if let (Some(file_vr), Some(inst_vr)) = (rpm_query_vr(path).await, rpm_installed_vr().await)
-        && file_vr == inst_vr
-    {
-        return Ok(());
+        return finish_rpm_install(path, &expected_version).await;
     }
     // Prefer dnf's message (usually the real conflict); fall back to rpm.
     let dnf_err = cmd_failure_detail("dnf", &dnf_output);

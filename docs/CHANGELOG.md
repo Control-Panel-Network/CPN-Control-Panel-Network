@@ -19,6 +19,8 @@ Patch release after v1.4.14. Durable OpenLiteSpeed stability heal (LSAPI pool no
 
 ### Fixed
 
+- **Release binary version drift and tip package fallback**: Release CI verifies that built `cpn-installer` / `cpn` ELFs embed exactly one `CPN-Installer/{Cargo.toml version}` user-agent string and (on tag builds) a readable `CPN_BUILD_SHA` for the tagged commit; RPM/DEB packaging writes `.cpn-git-sha` and exports `CPN_GIT_SHA` before `cargo build`. Package apply runs `rpm --replacepkgs` when NEVRA already matches but the on-disk ELF semver diverges, then refuses success if `--version` / embed still mismatches the release. Tip fallback records the release package version (not tip Cargo.toml alone) and falls back to source when embed checks fail. Version Management reads running semver from the on-disk installer and prefers stamped on-disk `CPN_BUILD_SHA` for the Running commit row when it differs from the compile-time embed.
+
 - **Panel host alias TLS on OpenLiteSpeed**: `cpn network enable-https` mapped every hostname to the shared `CPNPanel` vhost cert. Aliases with their own Let's Encrypt material now stay on their named vhost in `httpd_config.conf` so SNI matches Cloudflare Full/Strict (avoids HTTP 526 on alias login URLs).
 - **Panel hostname listener map retarget**: Stale OLS listener mappings after panel hostname changes are retargeted so HTTPS and the panel proxy keep serving the correct vhost.
 - **Mail DNS publish respects mail_support**: Bulk mail DNS publish and light email heal skip subdomains with mail support disabled instead of republishing orphan `mail.<sub>` records.
