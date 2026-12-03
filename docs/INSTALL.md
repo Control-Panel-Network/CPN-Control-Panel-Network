@@ -1,6 +1,6 @@
 # CPN install and upgrade options
 
-Current stable is **v1.4.14** (first stable was **v1.0.0**). Prefer a disposable test host, keep backups, and read [Platform Support](SUPPORT.md) before production-like installs.
+Current stable is **v1.4.15** (first stable was **v1.0.0**). Prefer a disposable test host, keep backups, and read [Platform Support](SUPPORT.md) before production-like installs.
 
 ## Preferred one-liners
 
@@ -34,13 +34,13 @@ Hosts without curl: `wget -O - URL | bash`. Optional process substitution still 
 ## Pin a git ref or Release (`-b` / `--ref`)
 
 ```bash
+curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b v1.4.15
 curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b v1.4.14
-curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b v1.4.13
-curl -fsSL https://cpn.newstargeted.com/install.sh | bash -s -- --branch v1.4.14
-curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- --ref v1.4.14 --bypass
+curl -fsSL https://cpn.newstargeted.com/install.sh | bash -s -- --branch v1.4.15
+curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- --ref v1.4.15 --bypass
 ```
 
-Process substitution form (same flags): `bash <(curl -fsSL https://cpn.newstargeted.com/upgrade.sh) -b v1.4.14`.
+Process substitution form (same flags): `bash <(curl -fsSL https://cpn.newstargeted.com/upgrade.sh) -b v1.4.15`.
 
 Behavior:
 
@@ -57,7 +57,7 @@ Shared helpers live in [`scripts/cpn-bootstrap-lib.sh`](../scripts/cpn-bootstrap
 
 ## Docker Hub images (optional)
 
-Official installer runtime images: [master3395/cpn-installer](https://hub.docker.com/r/master3395/cpn-installer). Source tree: [GitHub `stable`](https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/tree/stable). Current release on Hub is **v1.4.14**.
+Official installer runtime images: [master3395/cpn-installer](https://hub.docker.com/r/master3395/cpn-installer). Source tree: [GitHub `stable`](https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/tree/stable). Current release on Hub is **v1.4.15**.
 
 These images are for maintainer and lab installs (systemd as PID 1). They are not a replacement for native RPM/DEB on production hosts.
 
@@ -66,7 +66,7 @@ docker pull master3395/cpn-installer:almalinux9
 docker pull master3395/cpn-installer:almalinux10
 docker pull master3395/cpn-installer:ubuntu26.04
 docker pull master3395/cpn-installer:latest      # AlmaLinux 9
-docker pull master3395/cpn-installer:1.4.14       # semver on the AlmaLinux 9 image
+docker pull master3395/cpn-installer:1.4.15       # semver on the AlmaLinux 9 image
 ```
 
 Tags: `almalinux9`, `almalinux10`, `ubuntu26.04`, `latest`, plus the release semver. There are no `ubuntu22.04` or `ubuntu24.04` Hub tags; install those Ubuntu hosts with native DEB from GitHub Releases.
@@ -133,18 +133,18 @@ https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/stable/upgrad
 Pin scripts to a branch by putting the branch name in the **raw** path, then pass `-b` only when you also want packages from a matching **published** GitHub Release:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Control-Panel-Network/CPN-Control-Panel-Network/dev/scripts/upgrade.sh) -b v1.4.14
+bash <(curl -fsSL https://raw.githubusercontent.com/Control-Panel-Network/CPN-Control-Panel-Network/dev/scripts/upgrade.sh) -b v1.4.15
 ```
 
 ### `stable` and `dev` branches
 
-Production packages ship as GitHub Releases tagged `v1.4.x` from **`stable`**. **`dev`** is the integration branch; it does not replace Release packages. For lab work you may fetch `install.sh` / `upgrade.sh` from `raw.githubusercontent.com/.../dev/scripts/...` and still pass `-b v1.4.14` (or another published tag) so bootstrap downloads RPM/DEB assets that exist on Releases.
+Production packages ship as GitHub Releases tagged `v1.4.x` from **`stable`**. **`dev`** is the integration branch; it does not replace Release packages. For lab work you may fetch `install.sh` / `upgrade.sh` from `raw.githubusercontent.com/.../dev/scripts/...` and still pass `-b v1.4.15` (or another published tag) so bootstrap downloads RPM/DEB assets that exist on Releases.
 
 ## Environment variables
 
 | Variable | Purpose |
 | --- | --- |
-| `CPN_RELEASE_TAG` | Pin exact GitHub Release tag (example: `v1.4.14`). |
+| `CPN_RELEASE_TAG` | Pin exact GitHub Release tag (example: `v1.4.15`). |
 | `CPN_BRANCH` / `CPN_REF` | Same intent as `-b` (Release resolution). |
 | `CPN_STABLE_ONLY=1` | Skip prereleases once a non-prerelease Latest exists. |
 | `CPN_REQUIRE_GPG` | Default `1`: require `SHA256SUMS.asc` + expected fingerprint. |
@@ -168,9 +168,9 @@ sudo cpn-installer --upgrade --bypass
 
 A few early lab hosts still have installer package identity **1.0.0** or **1.0.1** from retired GitHub tag names. Those RPM NVR strings sort **newer** than legitimate `1.4.x` packages in naive semver/RPM compares, which blocked normal upgrades.
 
-Official `upgrade.sh` / `install.sh` and `cpn-installer --upgrade` treat that as a **retag migration**: replace with the selected current Release (today `v1.4.14` or newer on [Releases](https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/releases)) via `rpm -Uvh --oldpackage` (erase+install fallback) or `apt-get --allow-downgrades`. Non-interactive when you run the official upgrade path.
+Official `upgrade.sh` / `install.sh` and `cpn-installer --upgrade` treat that as a **retag migration**: replace with the selected current Release (today `v1.4.15` or newer on [Releases](https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/releases)) via `rpm -Uvh --oldpackage` (erase+install fallback) or `apt-get --allow-downgrades`. Non-interactive when you run the official upgrade path.
 
-After a successful upgrade (or when Version Management / `--version-check` runs as root), CPN **reconciles** a stale `install-manifest.json` that still says `1.0.0`/`1.0.1` whenever the live RPM is already on a current `1.4.x` build. The Version Management "Installed package" line then matches the RPM/Cargo identity (for example `1.4.14`).
+After a successful upgrade (or when Version Management / `--version-check` runs as root), CPN **reconciles** a stale `install-manifest.json` that still says `1.0.0`/`1.0.1` whenever the live RPM is already on a current `1.4.x` build. The Version Management "Installed package" line then matches the RPM/Cargo identity (for example `1.4.15`).
 
 ## GitHub Releases cache (Version Management)
 
@@ -190,7 +190,7 @@ sudo install -m 600 /dev/stdin /var/lib/cpn/secrets/github-token <<<'ghp_...'
 # Or: export CPN_GITHUB_TOKEN=... before cpn-installer / upgrade.sh
 ```
 
-`install.sh` / `upgrade.sh` use the same token sources, and when the API list fails they resolve tip packages via direct download URLs (or `CPN_RELEASE_TAG=v1.4.14`).
+`install.sh` / `upgrade.sh` use the same token sources, and when the API list fails they resolve tip packages via direct download URLs (or `CPN_RELEASE_TAG=v1.4.15`).
 
 ## What upgrade preserves vs refreshes
 
