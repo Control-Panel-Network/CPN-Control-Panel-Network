@@ -211,6 +211,31 @@ pub fn insert_map_before_catchall(conf: &str, listener: &str, map_line: &str) ->
     Some(out)
 }
 
+/// Replace stale `map <panel-host> <panel-host>` rows (website vhost) with `CPNPanel`.
+///
+/// Leftover site maps break panel HTTPS: missing docroot fails vhost load, Cloudflare
+/// sees wrong or default certs (526), and `/account/security/enroll-cli` never reaches CPN.
+pub fn retarget_panel_hostname_listener_maps(conf: &str, hostname: &str, vh_name: &str) -> String {
+    let host = hostname.trim();
+    if host.is_empty() {
+        return conf.to_string();
+    }
+    let replacement = format!("  map                      {vh_name} {host}");
+    let stale_variants = [
+        format!("map                     {host} {host}"),
+        format!("  map                     {host} {host}"),
+        format!("map                      {host} {host}"),
+        format!("  map                      {host} {host}"),
+    ];
+    let mut out = conf.to_string();
+    for stale in stale_variants {
+        if out.contains(&stale) {
+            out = out.replace(&stale, &replacement);
+        }
+    }
+    out
+}
+
 /// Ensure the panel hostname is reachable over HTTPS without stealing site SNI.
 ///
 /// Prefer mapping `CPNPanel` onto an existing public `SSL` / `Default` listener.
@@ -224,10 +249,10 @@ pub fn ensure_ols_https_listener(
     privkey: &str,
 ) -> String {
     let map_line = format!("  map                      {OLS_VH_NAME} {hostname}\n");
-    let mut updated = conf.to_string();
+    let mut updated = retarget_panel_hostname_listener_maps(conf, hostname, OLS_VH_NAME);
 
     // Always wire panel onto the primary public listeners when present.
-    for listener in ["SSL", "Default"] {
+    for listener in ["SSL", "SSL IPv6", "Default", "CPNHttp"] {
         if updated.contains(&format!("listener {listener}"))
             && let Some(next) = insert_map_before_catchall(&updated, listener, &map_line)
         {
@@ -457,6 +482,14 @@ mod tests {
             assert!(!body.contains("https://127.0.0.1:2087"));
             assert!(!body.contains("https://0.0.0.0:2087"));
         }
+    }
+
+    #[test]
+    fn retarget_replaces_stale_panel_hostname_site_map() {
+        let base = "listener SSL {\n  map                     panel.example.com panel.example.com\n  address *:443\n}\n";
+        let out = retarget_panel_hostname_listener_maps(base, "panel.example.com", "CPNPanel");
+        assert!(out.contains("map                      CPNPanel panel.example.com"));
+        assert!(!out.contains("panel.example.com panel.example.com"));
     }
 
     #[test]
