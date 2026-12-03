@@ -144,8 +144,8 @@ mod tests {
     use super::*;
     use crate::account::with_test_data_dir;
     use crate::mail_accounts::{MailAccount, MailAccountsFile, MailSmtpMode};
-    use crate::smtp_settings::SmtpTlsMode;
     use crate::sites::{create_site, load_site};
+    use crate::smtp_settings::SmtpTlsMode;
     use std::fs;
 
     fn write_mail_account(domain: &str, address: &str) {

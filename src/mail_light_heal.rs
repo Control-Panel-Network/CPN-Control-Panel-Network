@@ -341,9 +341,7 @@ pub fn run_light_email_heal(context: &str) -> LightHealReport {
         }
 
         let orphan = crate::mail_orphan_subdomain_dns::cleanup_orphan_subdomain_mail_dns(false);
-        report
-            .notes
-            .push(orphan.summary_line());
+        report.notes.push(orphan.summary_line());
         for note in orphan.notes.iter().take(8) {
             report.notes.push(note.clone());
         }
