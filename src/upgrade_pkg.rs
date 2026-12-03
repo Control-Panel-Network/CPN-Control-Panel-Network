@@ -24,55 +24,6 @@ fn cmd_failure_detail(tool: &str, output: &Output) -> String {
     }
 }
 
-async fn rpm_query_nevra(path: &str) -> Option<String> {
-    let output = Command::new("rpm")
-        .args([
-            "-qp",
-            "--queryformat",
-            "%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}",
-            path,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let nevra = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if nevra.is_empty() { None } else { Some(nevra) }
-}
-
-async fn rpm_nevra_installed(nevra: &str) -> bool {
-    Command::new("rpm")
-        .args(["-q", nevra])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-async fn rpm_query_vr(path: &str) -> Option<String> {
-    let output = Command::new("rpm")
-        .args(["-qp", "--qf", "%{VERSION}-%{RELEASE}", path])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let vr = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if vr.is_empty() { None } else { Some(vr) }
-}
-
 async fn rpm_query_package_version(path: &str) -> Option<String> {
     let output = Command::new("rpm")
         .args(["-qp", "--qf", "%{VERSION}", path])
@@ -123,26 +74,6 @@ async fn verify_expected_after_install(expected_version: &str) -> Result<(), Str
     crate::upgrade_rpm_integrity::verify_expected_version(expected_version).await
 }
 
-async fn rpm_installed_vr() -> Option<String> {
-    let output = Command::new("rpm")
-        .args(["-q", "--qf", "%{VERSION}-%{RELEASE}", "cpn-installer"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let vr = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if vr.is_empty() || vr.contains("not installed") {
-        None
-    } else {
-        Some(vr)
-    }
-}
-
 /// Install or replace the `cpn-installer` RPM.
 ///
 /// When `allow_oldpackage` is true (retired `1.0.0`/`1.0.1` -> `0.2.x` retag),
@@ -156,13 +87,12 @@ pub async fn install_rpm(path: &str, force: bool, allow_oldpackage: bool) -> Res
         return Ok(());
     }
 
-    if force {
-        if heal_with_replacepkgs_if_needed(path, &expected_version)
+    if force
+        && heal_with_replacepkgs_if_needed(path, &expected_version)
             .await
             .is_ok()
-        {
-            return Ok(());
-        }
+    {
+        return Ok(());
     }
 
     if allow_oldpackage {

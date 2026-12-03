@@ -49,9 +49,8 @@ pub(crate) async fn verify_installer_binary(
     if let Some(expected) = expected_version {
         crate::upgrade_rpm_integrity::verify_expected_version(expected)
             .await
-            .map_err(|error| {
+            .inspect_err(|error| {
                 state.log(error.clone(), "error");
-                error
             })?;
     }
     Ok(())
