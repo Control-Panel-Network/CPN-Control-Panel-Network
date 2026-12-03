@@ -106,10 +106,7 @@ pub fn run(
                 "warning=Always cat the enroll_url_file path from THIS run. Older /tmp/cpn-mfa-enroll-url-*.txt files keep expired or replaced tokens."
             );
             println!("enroll_url_file={}", path.display());
-            println!(
-                "action=On this server: sudo cat \"{}\"",
-                path.display()
-            );
+            println!("action=On this server: sudo cat \"{}\"", path.display());
             Ok(())
         }
         MfaCommands::Clear { username, yes } => {
