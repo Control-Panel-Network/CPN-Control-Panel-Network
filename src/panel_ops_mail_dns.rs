@@ -307,13 +307,9 @@ pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, Stri
     let existing = list_dns_records(&domain)?;
     let mut removed = 0usize;
     for rec in existing {
-        let should_remove = classify_host_mail_dns_removal(
-            &domain,
-            &rec.record_type,
-            &rec.name,
-            &rec.content,
-        )
-        .is_some();
+        let should_remove =
+            classify_host_mail_dns_removal(&domain, &rec.record_type, &rec.name, &rec.content)
+                .is_some();
         // Do not delete apex A (web). Only mail-specific rows.
         if should_remove && delete_dns_record(&domain, &rec.id).is_ok() {
             removed += 1;
