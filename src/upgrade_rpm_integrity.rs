@@ -229,7 +229,13 @@ pub async fn verify_tip_source_after_install(
     }
     let want = normalize_version(expected_version);
     let mut parts = Vec::new();
-    if report.disk_version.as_deref().map(normalize_version).as_deref() != Some(want.as_str()) {
+    if report
+        .disk_version
+        .as_deref()
+        .map(normalize_version)
+        .as_deref()
+        != Some(want.as_str())
+    {
         parts.push(format!(
             "disk binary version {:?} does not match expected {}",
             report.disk_version, want
