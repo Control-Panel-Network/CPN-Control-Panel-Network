@@ -35,9 +35,9 @@ Hosts without curl: `wget -O - URL | bash`. Optional process substitution still 
 
 ```bash
 curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b v1.4.14
-curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b 1.0.0-dev
-curl -fsSL https://cpn.newstargeted.com/install.sh | bash -s -- --branch v0.2.6-alpha.22
-curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- --ref v0.2.6-alpha.21 --bypass
+curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- -b v1.4.13
+curl -fsSL https://cpn.newstargeted.com/install.sh | bash -s -- --branch v1.4.14
+curl -fsSL https://cpn.newstargeted.com/upgrade.sh | bash -s -- --ref v1.4.14 --bypass
 ```
 
 Process substitution form (same flags): `bash <(curl -fsSL https://cpn.newstargeted.com/upgrade.sh) -b v1.4.14`.
@@ -126,33 +126,25 @@ https://raw.githubusercontent.com/Control-Panel-Network/CPN-Control-Panel-Networ
 These **do not** work as raw script URLs (browser HTML / 404):
 
 ```text
-https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/v1.0.0-dev/install.sh
-https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/1.0.0-dev/upgrade.sh
+https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/dev/install.sh
+https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/stable/upgrade.sh
 ```
 
-Pin scripts to a branch by putting the branch name in the **raw** path, then pass `-b` only when you also want that Release (if published):
+Pin scripts to a branch by putting the branch name in the **raw** path, then pass `-b` only when you also want packages from a matching **published** GitHub Release:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Control-Panel-Network/CPN-Control-Panel-Network/1.0.0-dev/scripts/upgrade.sh) -b 1.0.0-dev
+bash <(curl -fsSL https://raw.githubusercontent.com/Control-Panel-Network/CPN-Control-Panel-Network/dev/scripts/upgrade.sh) -b v1.4.14
 ```
 
-### `1.0.0-dev` tracking branch
+### `stable` and `dev` branches
 
-`1.0.0-dev` is an optional **long-lived tracking branch** for future 1.x work. It is **not** a stable 1.0 product release. Prefer published `0.2.x-alpha.*` Releases for packages today. Create or update the branch from `stable` when maintainers want a named tip:
-
-```bash
-git fetch origin
-git branch 1.0.0-dev origin/stable   # first time
-git push -u origin 1.0.0-dev
-# optional alias name:
-git branch v1.0.0-dev 1.0.0-dev && git push -u origin v1.0.0-dev
-```
+Production packages ship as GitHub Releases tagged `v1.4.x` from **`stable`**. **`dev`** is the integration branch; it does not replace Release packages. For lab work you may fetch `install.sh` / `upgrade.sh` from `raw.githubusercontent.com/.../dev/scripts/...` and still pass `-b v1.4.14` (or another published tag) so bootstrap downloads RPM/DEB assets that exist on Releases.
 
 ## Environment variables
 
 | Variable | Purpose |
 | --- | --- |
-| `CPN_RELEASE_TAG` | Pin exact GitHub Release tag (example: `v0.2.6-alpha.22`). |
+| `CPN_RELEASE_TAG` | Pin exact GitHub Release tag (example: `v1.4.14`). |
 | `CPN_BRANCH` / `CPN_REF` | Same intent as `-b` (Release resolution). |
 | `CPN_STABLE_ONLY=1` | Skip prereleases once a non-prerelease Latest exists. |
 | `CPN_REQUIRE_GPG` | Default `1`: require `SHA256SUMS.asc` + expected fingerprint. |
@@ -174,11 +166,11 @@ sudo cpn-installer --upgrade --bypass
 
 ## Retag migration (leftover `1.0.0` / `1.0.1` RPM)
 
-Former GitHub `v1.0.0` / `v1.0.1` tags were renamed onto the `0.2.x-alpha` line. Labs that still have package identity **1.0.0** or **1.0.1** sort **newer** than `0.2.6` in RPM/semver compares.
+A few early lab hosts still have installer package identity **1.0.0** or **1.0.1** from retired GitHub tag names. Those RPM NVR strings sort **newer** than legitimate `1.4.x` packages in naive semver/RPM compares, which blocked normal upgrades.
 
-Official `upgrade.sh` / `install.sh` and `cpn-installer --upgrade` treat that as a **retag migration**: replace with tip `0.2.x` via `rpm -Uvh --oldpackage` (erase+install fallback) or `apt-get --allow-downgrades`. Non-interactive when you run the official upgrade path.
+Official `upgrade.sh` / `install.sh` and `cpn-installer --upgrade` treat that as a **retag migration**: replace with the selected current Release (today `v1.4.14` or newer on [Releases](https://github.com/Control-Panel-Network/CPN-Control-Panel-Network/releases)) via `rpm -Uvh --oldpackage` (erase+install fallback) or `apt-get --allow-downgrades`. Non-interactive when you run the official upgrade path.
 
-After a successful upgrade (or when Version Management / `--version-check` runs as root), CPN **reconciles** a stale `install-manifest.json` that still says `1.0.0`/`1.0.1` whenever the live RPM is already on `0.2.x`. The Version Management "Installed package" line then matches the RPM/Cargo identity (including prerelease, for example `0.2.6-alpha.21`).
+After a successful upgrade (or when Version Management / `--version-check` runs as root), CPN **reconciles** a stale `install-manifest.json` that still says `1.0.0`/`1.0.1` whenever the live RPM is already on a current `1.4.x` build. The Version Management "Installed package" line then matches the RPM/Cargo identity (for example `1.4.14`).
 
 ## GitHub Releases cache (Version Management)
 
@@ -198,7 +190,7 @@ sudo install -m 600 /dev/stdin /var/lib/cpn/secrets/github-token <<<'ghp_...'
 # Or: export CPN_GITHUB_TOKEN=... before cpn-installer / upgrade.sh
 ```
 
-`install.sh` / `upgrade.sh` use the same token sources, and when the API list fails they resolve tip packages via direct download URLs (or `CPN_RELEASE_TAG=v0.2.6-alpha.28`).
+`install.sh` / `upgrade.sh` use the same token sources, and when the API list fails they resolve tip packages via direct download URLs (or `CPN_RELEASE_TAG=v1.4.14`).
 
 ## What upgrade preserves vs refreshes
 
