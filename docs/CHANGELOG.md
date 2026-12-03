@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Panel host alias TLS on OpenLiteSpeed**: `cpn network enable-https` mapped every hostname to the shared `CPNPanel` vhost cert. Aliases with their own Let's Encrypt material now stay on their named vhost in `httpd_config.conf` so SNI matches Cloudflare Full/Strict (avoids HTTP 526 on alias login URLs).
+
 - **Panel mailbox password SQL update failed with MariaDB defaults file missing**: Password-based local MariaDB logins wrote a short-lived `--defaults-extra-file` and deleted it before the client process ran, so Change Password could report `Could not open required defaults file` after the registry save. The temp defaults file is now kept until the client exits.
 
 - **Mailbox password change missed the live SQL passdb after upgrade**: Change Password and `cpn mail passwd` looked up classic `e_users` only in a historic schema name. After migrate/upgrade, Dovecot often keeps `password_query` on `e_users` while `dbname` is `cpn_mail` (or another schema), so the panel wrote the registry only and webmail IMAP auth stayed stale. Lookup now follows Dovecot `dbname=` / `information_schema`, upserts a missing row when the mailbox is in the panel registry, and light email heal imports classic mailboxes into the registry and live passdb. Dovecot configs that still query `e_users` are treated as classic passdb even when `dbname=cpn_mail`.

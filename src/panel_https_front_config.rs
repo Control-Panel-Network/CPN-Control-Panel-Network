@@ -211,6 +211,32 @@ pub fn insert_map_before_catchall(conf: &str, listener: &str, map_line: &str) ->
     Some(out)
 }
 
+/// Remap a panel host alias from `CPNPanel` back to its named vhost for correct SNI.
+///
+/// Aliases often keep an existing site vhost with a dedicated certificate. Sharing the
+/// primary `CPNPanel` vhssl breaks Cloudflare Full/Strict (HTTP 526) because OLS serves
+/// only the primary hostname cert on that vhost.
+pub fn remap_panel_alias_to_named_vhost(conf: &str, alias: &str) -> String {
+    let host = alias.trim();
+    if host.is_empty() {
+        return conf.to_string();
+    }
+    let replacement = format!("  map                      {host} {host}");
+    let stale_variants = [
+        format!("map                     {OLS_VH_NAME} {host}"),
+        format!("  map                     {OLS_VH_NAME} {host}"),
+        format!("map                      {OLS_VH_NAME} {host}"),
+        format!("  map                      {OLS_VH_NAME} {host}"),
+    ];
+    let mut out = conf.to_string();
+    for stale in stale_variants {
+        if out.contains(&stale) {
+            out = out.replace(&stale, &replacement);
+        }
+    }
+    out
+}
+
 /// Replace stale `map <panel-host> <panel-host>` rows (website vhost) with `CPNPanel`.
 ///
 /// Leftover site maps break panel HTTPS: missing docroot fails vhost load, Cloudflare
@@ -532,6 +558,15 @@ mod tests {
         let cpn_block = cpn.split("\n}").next().unwrap_or("");
         assert!(cpn_block.contains("127.0.0.1:20443"));
         assert!(!cpn_block.contains("*:443"));
+    }
+
+    #[test]
+    #[test]
+    fn remap_alias_off_cpn_panel_vhost_for_sni() {
+        let base = "listener SSL {\n  map                      CPNPanel alias.example.com\n  map site.example.com site.example.com\n}\n";
+        let out = remap_panel_alias_to_named_vhost(base, "alias.example.com");
+        assert!(out.contains("map                      alias.example.com alias.example.com"));
+        assert!(!out.contains("CPNPanel alias.example.com"));
     }
 
     #[test]
