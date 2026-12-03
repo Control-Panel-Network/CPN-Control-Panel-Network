@@ -6,7 +6,9 @@ use crate::panel_hub_http::{
     authenticated_panel_shell, html_ok, login_redirect, redirect_notice, require_panel_user,
 };
 use crate::panel_hub_pages_cloudflare::{cloudflare_dns_page, preferred_manage_domain};
-use crate::panel_hub_pages_cloudflare_api::{api_settings_url, normalize_api_sub};
+use crate::panel_hub_pages_cloudflare_api::{
+    api_settings_back_after_save, api_settings_url, normalize_api_sub,
+};
 use crate::panel_hub_pages_cloudflare_pager::manage_list_url;
 use crate::panel_hub_routes_cloudflare_forms::{
     CfAddForm, CfDomainForm, CfProxyForm, CfQuery, CfRecordForm, CfUpdateForm, manage_back,
@@ -101,8 +103,11 @@ pub async fn server_cloudflare_redirect() -> HttpResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct CfSettingsForm {
+    #[serde(default)]
     pub auth_type: String,
+    #[serde(default)]
     pub email: String,
+    #[serde(default)]
     pub api_token: String,
     pub sync_local: String,
     #[serde(default)]
@@ -120,15 +125,7 @@ pub async fn cloudflare_settings_post(
     let Some(user) = require_panel_user(&state, &http) else {
         return login_redirect(&http);
     };
-    let back = api_settings_url(if form.api_sub.trim().is_empty() {
-        if form.save_mode.trim() == "sync" {
-            "sync"
-        } else {
-            "token"
-        }
-    } else {
-        &form.api_sub
-    });
+    let back = api_settings_back_after_save(&form.save_mode, &form.api_sub);
     if let Some(resp) = admin_gate(&user, &back) {
         return resp;
     }
