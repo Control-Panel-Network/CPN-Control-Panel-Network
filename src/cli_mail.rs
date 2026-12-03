@@ -3,6 +3,7 @@
 use crate::cli_common::read_password_confirmed;
 use crate::mail_accounts_import::{format_import_summary, import_legacy_mailboxes_into_registry};
 use crate::mail_home_layout::migrate_legacy_top_level_homes;
+use crate::mail_orphan_subdomain_dns::cleanup_orphan_subdomain_mail_dns;
 use crate::panel_audit_cli::record_cli;
 use crate::panel_ops_email_password::reset_mailbox_password;
 use crate::panel_ops_mail_dns::{provision_mail_dns, provision_mail_dns_for_known_domains};
@@ -33,6 +34,13 @@ pub enum MailCommands {
     #[command(name = "migrate-homes")]
     MigrateHomes {
         /// Plan moves only (no filesystem changes)
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove orphan `mail.<sub>` DNS on sub-domains that have no mailboxes
+    #[command(name = "cleanup-orphan-subdomain-dns")]
+    CleanupOrphanSubdomainDns {
+        /// Plan only (no registry or DNS changes)
         #[arg(long)]
         dry_run: bool,
     },
@@ -110,6 +118,28 @@ pub fn run(command: MailCommands, require_root: fn() -> Result<(), String>) -> R
                     "migrate mailbox homes",
                 );
                 let _ = crate::panel_ops_mailbox_folders::heal_all_maildir_system_folders();
+            }
+            Ok(())
+        }
+        MailCommands::CleanupOrphanSubdomainDns { dry_run } => {
+            require_root()?;
+            let report = cleanup_orphan_subdomain_mail_dns(dry_run);
+            let summary = report.summary_line();
+            record_cli(
+                "cli.mail.cleanup-orphan-subdomain-dns",
+                "all",
+                report.errors == 0,
+                &summary,
+            );
+            println!("{summary}");
+            for note in report.notes {
+                println!("{note}");
+            }
+            if report.errors > 0 {
+                return Err(format!(
+                    "orphan sub-domain mail DNS cleanup finished with {} error(s)",
+                    report.errors
+                ));
             }
             Ok(())
         }

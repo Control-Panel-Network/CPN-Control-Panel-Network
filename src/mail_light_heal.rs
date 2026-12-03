@@ -340,6 +340,15 @@ pub fn run_light_email_heal(context: &str) -> LightHealReport {
                 .push(format!("mailbox home layout warning: {e}")),
         }
 
+        let orphan = crate::mail_orphan_subdomain_dns::cleanup_orphan_subdomain_mail_dns(false);
+        report.notes.push(orphan.summary_line());
+        for note in orphan.notes.iter().take(8) {
+            report.notes.push(note.clone());
+        }
+        if orphan.errors > 0 {
+            report.ok = false;
+        }
+
         let dns = soft_publish_cloudflare_mail_dns();
         report.notes.push(format!("mail DNS: {dns}"));
     }
