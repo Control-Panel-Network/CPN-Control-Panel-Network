@@ -228,39 +228,94 @@ pub fn provision_mail_dns(domain: &str) -> Result<String, String> {
     Ok(format!("{local} {cf}"))
 }
 
-/// Remove CPN-managed host-mail DNS (`mail.<domain>` A, MX→mail, SPF/DKIM/DMARC we published).
+fn normalize_dns_name(name: &str) -> String {
+    name.trim().trim_end_matches('.').to_ascii_lowercase()
+}
+
+fn mx_record_target_host(content: &str) -> String {
+    let c = content.trim();
+    let parts: Vec<&str> = c.split_whitespace().collect();
+    let host = parts.last().copied().unwrap_or(c);
+    host.trim_end_matches('.').to_ascii_lowercase()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostMailDnsRemovalMatch {
+    MailA,
+    MailAaaa,
+    MxToMailHost,
+    LegacyMxSelf,
+    Spf,
+    Dkim,
+    Dmarc,
+}
+
+/// Match host-mail rows we remove on mail-off / orphan cleanup (includes legacy prior-panel shapes).
+pub(crate) fn classify_host_mail_dns_removal(
+    domain: &str,
+    rtype: &str,
+    name_raw: &str,
+    content: &str,
+) -> Option<HostMailDnsRemovalMatch> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let name = normalize_dns_name(name_raw);
+    let rtype = rtype.trim().to_ascii_uppercase();
+    let mail_host = format!("mail.{domain}");
+    let dkim_name = format!("{sel}._domainkey.{domain}", sel = selector());
+    let legacy_dkim_name = format!("_domainkey.{domain}");
+    let dmarc_name = format!("_dmarc.{domain}");
+    let content_l = content.trim().to_ascii_lowercase();
+
+    if rtype == "A" && name == mail_host {
+        return Some(HostMailDnsRemovalMatch::MailA);
+    }
+    if rtype == "AAAA" && name == mail_host {
+        return Some(HostMailDnsRemovalMatch::MailAaaa);
+    }
+    if rtype == "MX" && name == domain {
+        let target = mx_record_target_host(content);
+        if target == mail_host {
+            return Some(HostMailDnsRemovalMatch::MxToMailHost);
+        }
+        if target == domain {
+            return Some(HostMailDnsRemovalMatch::LegacyMxSelf);
+        }
+    }
+    if rtype == "TXT" && name == domain && content_l.starts_with("v=spf1") {
+        return Some(HostMailDnsRemovalMatch::Spf);
+    }
+    if rtype == "TXT" && (name == dkim_name || name == legacy_dkim_name) {
+        return Some(HostMailDnsRemovalMatch::Dkim);
+    }
+    if rtype == "TXT" && name == dmarc_name {
+        return Some(HostMailDnsRemovalMatch::Dmarc);
+    }
+    None
+}
+
+/// Remove CPN-managed host-mail DNS (`mail.<domain>` A/AAAA, MX→mail, SPF/DKIM/DMARC we published).
+/// Also drops legacy prior-panel shapes (AAAA on `mail.<domain>`, MX→apex self, `_domainkey.<domain>` TXT).
 /// Does not delete unrelated Cloudflare records.
 pub fn remove_cpn_managed_host_mail_dns(domain_raw: &str) -> Result<String, String> {
     use crate::panel_ops_cloudflare::cloudflare_configured;
     use crate::panel_ops_cloudflare_api::{delete_dns_record, list_dns_records};
-    use crate::panel_ops_dkim_keys::selector;
 
     let domain = normalize_domain(domain_raw)?;
     if !cloudflare_configured() {
         return Ok("Cloudflare not configured; skipped remote host-mail DNS cleanup.".into());
     }
     let existing = list_dns_records(&domain)?;
-    let mail_host = format!("mail.{domain}");
-    let dkim_name = format!("{sel}._domainkey.{domain}", sel = selector());
-    let dmarc_name = format!("_dmarc.{domain}");
     let mut removed = 0usize;
     for rec in existing {
-        let name = rec.name.trim_end_matches('.').to_ascii_lowercase();
-        let content = rec.content.trim().to_ascii_lowercase();
-        let rtype = rec.record_type.to_ascii_uppercase();
-        let is_mail_a = rtype == "A" && name == mail_host;
-        let is_mx_to_mail = rtype == "MX"
-            && name == domain
-            && content
-                .trim_end_matches('.')
-                .eq_ignore_ascii_case(&mail_host);
-        let is_spf = rtype == "TXT" && name == domain && content.starts_with("v=spf1");
-        let is_dkim = rtype == "TXT" && name == dkim_name;
-        let is_dmarc = rtype == "TXT" && name == dmarc_name;
+        let should_remove = classify_host_mail_dns_removal(
+            &domain,
+            &rec.record_type,
+            &rec.name,
+            &rec.content,
+        )
+        .is_some();
         // Do not delete apex A (web). Only mail-specific rows.
-        if (is_mail_a || is_mx_to_mail || is_spf || is_dkim || is_dmarc)
-            && delete_dns_record(&domain, &rec.id).is_ok()
-        {
+        if should_remove && delete_dns_record(&domain, &rec.id).is_ok() {
             removed += 1;
         }
     }
@@ -403,5 +458,66 @@ mod tests {
                 "mail-off sub-domain must not be published: {msg}"
             );
         });
+    }
+
+    #[test]
+    fn host_mail_dns_removal_matches_aaaa_on_mail_host() {
+        assert_eq!(
+            classify_host_mail_dns_removal(
+                "api.example.com",
+                "AAAA",
+                "mail.api.example.com.",
+                "2606:4700::1"
+            ),
+            Some(HostMailDnsRemovalMatch::MailAaaa)
+        );
+    }
+
+    #[test]
+    fn host_mail_dns_removal_matches_legacy_self_mx() {
+        assert_eq!(
+            classify_host_mail_dns_removal(
+                "api.example.com",
+                "MX",
+                "api.example.com",
+                "10 api.example.com"
+            ),
+            Some(HostMailDnsRemovalMatch::LegacyMxSelf)
+        );
+        assert_eq!(
+            classify_host_mail_dns_removal(
+                "api.example.com",
+                "MX",
+                "api.example.com",
+                "mail.api.example.com"
+            ),
+            Some(HostMailDnsRemovalMatch::MxToMailHost)
+        );
+    }
+
+    #[test]
+    fn host_mail_dns_removal_matches_legacy_dkim_txt_name() {
+        assert_eq!(
+            classify_host_mail_dns_removal(
+                "api.example.com",
+                "TXT",
+                "_domainkey.api.example.com",
+                "t=y; o=~;"
+            ),
+            Some(HostMailDnsRemovalMatch::Dkim)
+        );
+    }
+
+    #[test]
+    fn host_mail_dns_removal_skips_unrelated_web_a() {
+        assert_eq!(
+            classify_host_mail_dns_removal(
+                "api.example.com",
+                "A",
+                "api.example.com",
+                "203.0.113.1"
+            ),
+            None
+        );
     }
 }
