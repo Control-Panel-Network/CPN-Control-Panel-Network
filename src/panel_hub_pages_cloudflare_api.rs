@@ -27,6 +27,22 @@ pub fn api_settings_url(api_sub: &str) -> String {
     )
 }
 
+/// Redirect target after API Settings form saves (token, sync, or OAuth-adjacent posts).
+pub fn api_settings_back_after_save(save_mode: &str, api_sub: &str) -> String {
+    let sub = if api_sub.trim().is_empty() {
+        if save_mode.trim() == "sync" {
+            "sync"
+        } else if save_mode.trim() == "token" {
+            "token"
+        } else {
+            "connect"
+        }
+    } else {
+        api_sub
+    };
+    api_settings_url(sub)
+}
+
 fn api_sub_bar(active: &str) -> String {
     let connect = if active == "connect" { " active" } else { "" };
     let token = if active == "token" { " active" } else { "" };
@@ -338,7 +354,20 @@ mod tests {
     #[test]
     fn api_settings_url_includes_sub() {
         let url = api_settings_url("token");
+        assert!(url.contains("tab=api"));
         assert!(url.contains("api_sub=token"));
+    }
+
+    #[test]
+    fn api_settings_back_after_sync_save() {
+        let url = api_settings_back_after_save("sync", "sync");
+        assert_eq!(url, "/dns/cloudflare?tab=api&api_sub=sync");
+    }
+
+    #[test]
+    fn api_settings_back_sync_mode_without_api_sub() {
+        let url = api_settings_back_after_save("sync", "");
+        assert_eq!(url, "/dns/cloudflare?tab=api&api_sub=sync");
     }
 
     #[test]
