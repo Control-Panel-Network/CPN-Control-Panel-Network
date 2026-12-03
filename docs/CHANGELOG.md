@@ -7,15 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.15] - 03/12/2026
+
+Patch release after v1.4.14. Durable OpenLiteSpeed stability heal (LSAPI pool normalization, worker distress watchdog), subdomain mail-support routing and orphan mail DNS cleanup, live mailbox passdb sync and MariaDB defaults lifetime, site access logs outside document roots, panel HTTPS alias SNI on OLS, dashboard full overview after login with hideable widgets, sidebar session countdown and resizable scroll layout, panel hostname listener map retarget, and notification asset cache bust after tip upgrades.
+
+### Added
+
+- **OLS stability heal**: Normalizes conflicting `LSAPI_CHILDREN` settings, heals orphan `lsphp` after hung stops, and installs a timer-backed watch for prolonged high-CPU `lshttpd` workers (tip-upgrade durable, not one-off server edits).
+- **Subdomain mail-support toggle**: Creating or editing a subdomain can enable or disable mail support (default off). Disabled subdomains skip Cloudflare mail DNS publish; creating a mailbox enables support and provisions DNS when Cloudflare is connected.
+- **Dashboard overview widgets**: After login, the panel upgrades from the quick dashboard stub to the full overview when host checks finish. Edit overview can hide cards/widgets and restore them via the edit control.
+
 ### Fixed
 
 - **Panel host alias TLS on OpenLiteSpeed**: `cpn network enable-https` mapped every hostname to the shared `CPNPanel` vhost cert. Aliases with their own Let's Encrypt material now stay on their named vhost in `httpd_config.conf` so SNI matches Cloudflare Full/Strict (avoids HTTP 526 on alias login URLs).
-
+- **Panel hostname listener map retarget**: Stale OLS listener mappings after panel hostname changes are retargeted so HTTPS and the panel proxy keep serving the correct vhost.
+- **Mail DNS publish respects mail_support**: Bulk mail DNS publish and light email heal skip subdomains with mail support disabled instead of republishing orphan `mail.<sub>` records.
+- **Orphan subdomain mail DNS cleanup**: Light email heal can remove CPN-managed mail DNS for subdomains without mailboxes when mail support is off (with CLI dry-run/apply).
+- **Site logs outside docroot**: Website heal keeps access and error logs outside `public_html`, adds a generated `/logs/` deny for defense in depth, and creates log directories before PHP-limit vhconf rewrites on nested paths.
 - **Panel mailbox password SQL update failed with MariaDB defaults file missing**: Password-based local MariaDB logins wrote a short-lived `--defaults-extra-file` and deleted it before the client process ran, so Change Password could report `Could not open required defaults file` after the registry save. The temp defaults file is now kept until the client exits.
-
 - **Mailbox password change missed the live SQL passdb after upgrade**: Change Password and `cpn mail passwd` looked up classic `e_users` only in a historic schema name. After migrate/upgrade, Dovecot often keeps `password_query` on `e_users` while `dbname` is `cpn_mail` (or another schema), so the panel wrote the registry only and webmail IMAP auth stayed stale. Lookup now follows Dovecot `dbname=` / `information_schema`, upserts a missing row when the mailbox is in the panel registry, and light email heal imports classic mailboxes into the registry and live passdb. Dovecot configs that still query `e_users` are treated as classic passdb even when `dbname=cpn_mail`.
-
 - **Sidebar session countdown on legacy panel shells**: Routes that still called `panel_shell` without session expiry omitted the Session row under Uptime and disabled client-side expiry redirect. Settings (including Version Management), server/docker subpages, several email and website routes, and account security gates now use `authenticated_panel_shell` or `panel_shell_blocking` with captured session TTL.
+- **Resizable sidebar layout**: Dragging the sidebar edge scales nav text on wide screens; sidebar and main content regions scroll fully so items below FTP and long pages stay reachable.
+- **Notification bell Clear all after tip upgrade**: Panel JS/CSS cache bust uses version plus commit SHA so tip upgrades pick up Clear all and related notification handlers.
 
 ## [1.4.14] - 28/11/2026
 
