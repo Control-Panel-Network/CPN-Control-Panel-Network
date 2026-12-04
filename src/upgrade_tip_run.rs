@@ -27,10 +27,21 @@ pub(crate) async fn post_install_cleanup(state: &AppState) {
     }
 }
 
-/// `cpn-installer --version` must succeed after apply and match the target package.
+/// How the new installer landed on disk (RPM vs direct binary copy).
+pub(crate) enum InstallerBinaryVerify<'a> {
+    AfterRpmPackage {
+        expected_version: &'a str,
+    },
+    AfterSourceTip {
+        expected_version: &'a str,
+        expected_sha: &'a str,
+    },
+}
+
+/// `cpn-installer --version` must succeed after apply; integrity rules depend on apply path.
 pub(crate) async fn verify_installer_binary(
     state: &AppState,
-    expected_version: Option<&str>,
+    verify: Option<InstallerBinaryVerify<'_>>,
 ) -> Result<(), String> {
     state
         .progress("testing", 92, "Verifying installer binary")
@@ -46,12 +57,25 @@ pub(crate) async fn verify_installer_binary(
     if !version_ok {
         return Err("Post-maintenance version check failed".into());
     }
-    if let Some(expected) = expected_version {
-        crate::upgrade_rpm_integrity::verify_expected_version(expected)
-            .await
-            .inspect_err(|error| {
-                state.log(error.clone(), "error");
-            })?;
+    if let Some(verify) = verify {
+        let result = match verify {
+            InstallerBinaryVerify::AfterRpmPackage { expected_version } => {
+                crate::upgrade_rpm_integrity::verify_expected_version(expected_version).await
+            }
+            InstallerBinaryVerify::AfterSourceTip {
+                expected_version,
+                expected_sha,
+            } => {
+                crate::upgrade_rpm_integrity::verify_tip_source_after_install(
+                    expected_version,
+                    expected_sha,
+                )
+                .await
+            }
+        };
+        result.inspect_err(|error| {
+            state.log(error.clone(), "error");
+        })?;
     }
     Ok(())
 }
@@ -148,7 +172,14 @@ pub(crate) async fn run_tip_maintenance(
         }
     }
 
-    verify_installer_binary(&state, Some(&tip.package_version)).await?;
+    verify_installer_binary(
+        &state,
+        Some(InstallerBinaryVerify::AfterSourceTip {
+            expected_version: &tip.package_version,
+            expected_sha: &tip.sha,
+        }),
+    )
+    .await?;
 
     state
         .progress("verifying", 96, "Verifying services after upgrade")
@@ -235,6 +266,8 @@ mod tests {
         let src = include_str!("upgrade_tip_run.rs");
         assert!(src.contains("finish_session_ok(&message, restart_scheduled)"));
         assert!(src.contains("post_install_cleanup(&state)"));
+        assert!(src.contains("AfterSourceTip"));
+        assert!(src.contains("verify_tip_source_after_install"));
         assert!(!src.contains('\u{2014}'));
     }
 }
