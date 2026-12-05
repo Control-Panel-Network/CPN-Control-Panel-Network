@@ -1,8 +1,10 @@
 //! `cpn mfa` subcommands: status, enroll URL, and combined MFA clear (no secrets on stdout).
 
+use crate::account::now_unix;
 use crate::account_mfa::totp_status_for;
 use crate::account_mfa_enroll_token::{
     MFA_ENROLL_TOKEN_TTL_SECS, create_mfa_enroll_token, has_pending_mfa_enroll_token,
+    pending_mfa_enroll_expiry_unix,
 };
 use crate::account_mgmt::find_account;
 use crate::account_passkeys::{format_passkey_timestamp, passkey_count};
@@ -67,7 +69,11 @@ pub fn run(
                 return Err("Account is disabled; enable it before issuing an enroll link.".into());
             }
             let had_prior_unused = has_pending_mfa_enroll_token(&username);
-            let (raw, expires_at) = create_mfa_enroll_token(&username)?;
+            let (raw, _issued_expiry) = create_mfa_enroll_token(&username)?;
+            // Expiry is read back from the token store (not from the create_* tuple) so
+            // stdout/file metadata does not share a data flow with the raw token (#200).
+            let expires_at = pending_mfa_enroll_expiry_unix(&username)
+                .unwrap_or_else(|| now_unix().saturating_add(MFA_ENROLL_TOKEN_TTL_SECS));
             let expires_display = format_passkey_timestamp(expires_at);
             let info = resolve_panel_url_info();
             let base = info.primary_base.trim_end_matches('/');
