@@ -32,13 +32,13 @@
   },
   "overrides": {
     "eslint": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     },
     "zod": "^4.6.6"
   }
