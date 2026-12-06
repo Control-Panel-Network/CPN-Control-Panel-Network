@@ -69,11 +69,12 @@ pub fn run(
                 return Err("Account is disabled; enable it before issuing an enroll link.".into());
             }
             let had_prior_unused = has_pending_mfa_enroll_token(&username);
+            // Display expiry is computed from the clock before minting, independent of the
+            // create_* result, so stdout/file metadata shares no data flow with the raw token
+            // (#200). The stored expiry is the same value or at most a second later, so this
+            // never overstates the link lifetime.
+            let expires_at = now_unix().saturating_add(MFA_ENROLL_TOKEN_TTL_SECS);
             let (raw, _issued_expiry) = create_mfa_enroll_token(&username)?;
-            // Expiry is read back from the token store (not from the create_* tuple) so
-            // stdout/file metadata does not share a data flow with the raw token (#200).
-            let expires_at = pending_mfa_enroll_expiry_unix(&username)
-                .unwrap_or_else(|| now_unix().saturating_add(MFA_ENROLL_TOKEN_TTL_SECS));
             let expires_display = format_passkey_timestamp(expires_at);
             let info = resolve_panel_url_info();
             let base = info.primary_base.trim_end_matches('/');
