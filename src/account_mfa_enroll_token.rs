@@ -189,6 +189,22 @@ pub fn has_pending_mfa_enroll_token(username: &str) -> bool {
         .any(|t| t.username.eq_ignore_ascii_case(username.trim()) && t.expires_at_unix > now)
 }
 
+/// Expiry (unix seconds) of the pending enroll token for `username`, read from the token store.
+///
+/// Kept separate from `create_mfa_enroll_token` so operator output can show the expiry without
+/// carrying the raw token value in the same data flow (CodeQL rust/cleartext-logging #200).
+pub fn pending_mfa_enroll_expiry_unix(username: &str) -> Option<u64> {
+    let now = now_unix();
+    let _guard = STORE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let store = load_token_store();
+    store
+        .tokens
+        .iter()
+        .filter(|t| t.username.eq_ignore_ascii_case(username.trim()) && t.expires_at_unix > now)
+        .map(|t| t.expires_at_unix)
+        .max()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,6 +244,18 @@ mod tests {
             assert_eq!(user, "admin");
             assert!(consume_mfa_enroll_token(&raw).is_err());
             assert!(!has_pending_mfa_enroll_token("admin"));
+        });
+    }
+
+    #[test]
+    fn pending_expiry_matches_issued_expiry_and_clears_after_consume() {
+        with_test_data_dir(|| {
+            seed_admin();
+            assert_eq!(pending_mfa_enroll_expiry_unix("admin"), None);
+            let (raw, expires) = create_mfa_enroll_token("admin").expect("create");
+            assert_eq!(pending_mfa_enroll_expiry_unix("admin"), Some(expires));
+            consume_mfa_enroll_token(&raw).expect("consume");
+            assert_eq!(pending_mfa_enroll_expiry_unix("admin"), None);
         });
     }
 
