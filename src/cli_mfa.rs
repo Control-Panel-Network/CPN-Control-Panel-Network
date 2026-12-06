@@ -4,7 +4,6 @@ use crate::account::now_unix;
 use crate::account_mfa::totp_status_for;
 use crate::account_mfa_enroll_token::{
     MFA_ENROLL_TOKEN_TTL_SECS, create_mfa_enroll_token, has_pending_mfa_enroll_token,
-    pending_mfa_enroll_expiry_unix,
 };
 use crate::account_mgmt::find_account;
 use crate::account_passkeys::{format_passkey_timestamp, passkey_count};
