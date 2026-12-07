@@ -16,7 +16,7 @@ use actix_web::Error;
 use actix_web::HttpResponse;
 use actix_web::body::EitherBody;
 use actix_web::dev::{Service, ServiceRequest, ServiceResponse, Transform};
-use actix_web::http::header::{ACCEPT, HeaderValue, LOCATION, SET_COOKIE};
+use actix_web::http::header::{ACCEPT, COOKIE, HeaderValue, LOCATION, SET_COOKIE};
 use actix_web::http::{Method, Uri};
 use futures_util::future::LocalBoxFuture;
 use std::future::{Ready, ready};
@@ -106,9 +106,17 @@ fn clear_cookie_value() -> String {
     format!("{FLASH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
 }
 
+/// Read one cookie value from the `Cookie` request header (no `cookie` crate).
+fn request_cookie_value<'a>(req: &'a ServiceRequest, name: &str) -> Option<&'a str> {
+    let raw = req.headers().get(COOKIE)?.to_str().ok()?;
+    raw.split(';').find_map(|pair| {
+        let (key, value) = pair.trim().split_once('=')?;
+        (key.trim() == name).then(|| value.trim())
+    })
+}
+
 fn flash_from_cookie(req: &ServiceRequest) -> Option<Flash> {
-    let cookie = req.cookie(FLASH_COOKIE)?;
-    let value = cookie.value();
+    let value = request_cookie_value(req, FLASH_COOKIE)?;
     let (kind, rest) = value.split_once('.')?;
     let text = crate::panel_action_log::percent_decode(rest);
     if text.trim().is_empty() {
@@ -305,6 +313,19 @@ mod tests {
         let payload = value.split(';').next().unwrap();
         assert!(!payload.contains(' '));
         assert!(payload.starts_with("cpn_panel_flash=e."));
+    }
+
+    #[test]
+    fn request_cookie_value_reads_named_cookie_from_header() {
+        let req = actix_web::test::TestRequest::default()
+            .insert_header((COOKIE, "a=1; cpn_panel_flash=n.Saved; b=2"))
+            .to_srv_request();
+        assert_eq!(
+            request_cookie_value(&req, "cpn_panel_flash"),
+            Some("n.Saved")
+        );
+        assert_eq!(request_cookie_value(&req, "missing"), None);
+        assert_eq!(flash_from_cookie(&req), Some(('n', "Saved".to_string())));
     }
 
     #[test]
