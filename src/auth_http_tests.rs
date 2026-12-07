@@ -15,6 +15,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use tokio::sync::broadcast;
 
+#[path = "../Test/mfa_success_redirect.rs"]
+mod mfa_success_redirect;
+
 fn test_state(phase: &'static str) -> web::Data<Arc<AppState>> {
     let (events, _) = broadcast::channel(8);
     let mut status = InstallerStatus {

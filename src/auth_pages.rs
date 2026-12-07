@@ -446,6 +446,9 @@ pub struct MfaPageOptions {
 const MFA_SESSION_WATCH_JS: &str = r#"
 (function(){
   var back=(document.getElementById('cpn-mfa-back')||{}).href||'/login';
+  var probe='/login/2fa/session';
+  var next=document.body.getAttribute('data-login-next');
+  if(next) probe+='?next='+encodeURIComponent(next);
   var leaving=false;
   var passkeyAutoStarted=false;
   function maybeAutoPasskey(){
@@ -490,7 +493,7 @@ const MFA_SESSION_WATCH_JS: &str = r#"
     }catch(e){}
     setTimeout(function(){
       // Last look: a session may have been created while the notice was showing.
-      fetch('/login/2fa/session',{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+      fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
         .then(function(r){ return r.json(); })
         .then(function(d){
           if(d&&d.signed_in){ window.__cpnMfaDone=false; window.cpnMfaDone(d.redirect); }
@@ -503,7 +506,7 @@ const MFA_SESSION_WATCH_JS: &str = r#"
   // succeeded (duplicate request, slow navigation) go to the dashboard, never show the error.
   window.cpnMfaExpired=function(msg){
     if(leaving||window.__cpnMfaDone) return;
-    fetch('/login/2fa/session',{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+    fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
       .then(function(r){ return r.json(); })
       .then(function(d){
         if(d&&d.signed_in) window.cpnMfaDone(d.redirect);
@@ -513,7 +516,7 @@ const MFA_SESSION_WATCH_JS: &str = r#"
   };
   function check(){
     if(leaving||window.__cpnMfaDone) return;
-    fetch('/login/2fa/session',{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+    fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
       .then(function(r){ return r.json(); })
       .then(function(d){
         if(leaving||window.__cpnMfaDone) return;
@@ -1032,13 +1035,13 @@ mod tests {
         );
         let expired = html.find("function showExpired").expect("showExpired");
         let tail = &html[expired..];
-        assert!(tail.contains("/login/2fa/session"));
+        assert!(tail.contains("fetch(probe,"));
         assert!(tail.contains("signed_in"));
         let entry = html
             .find("window.cpnMfaExpired=function")
             .expect("cpnMfaExpired");
         let entry_tail = &html[entry..entry + 700];
-        assert!(entry_tail.contains("/login/2fa/session"));
+        assert!(entry_tail.contains("fetch(probe,"));
     }
     #[test]
     fn mfa_page_passkey_only_shows_operator_recovery_hint() {
