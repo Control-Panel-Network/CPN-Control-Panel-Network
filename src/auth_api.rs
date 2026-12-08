@@ -170,6 +170,22 @@ pub(crate) fn login_success_response(
     username: &str,
     next: Option<&str>,
 ) -> HttpResponse {
+    session_success(http, token, username, next, wants_login_json(http))
+}
+
+pub(crate) fn signed_in_destination(username: &str, next: Option<&str>) -> String {
+    crate::account_security::post_login_security_path(username)
+        .map(str::to_string)
+        .unwrap_or_else(|| post_login_location(next))
+}
+
+pub(crate) fn session_success(
+    http: &HttpRequest,
+    token: &str,
+    username: &str,
+    next: Option<&str>,
+    json: bool,
+) -> HttpResponse {
     crate::panel_audit_http::audit_from_request(
         http,
         username,
@@ -196,32 +212,23 @@ pub(crate) fn login_success_response(
     );
     let secure = request_secure(http);
     let port = request_auth_cookie_port(http);
-    let location = crate::account_security::post_login_security_path(username)
-        .map(str::to_string)
-        .unwrap_or_else(|| post_login_location(next));
-    if wants_login_json(http) {
-        let mut builder = HttpResponse::Ok();
-        builder.content_type("application/json; charset=utf-8");
-        append_set_cookies(
-            &mut builder,
-            issue_session_cookie_headers(token, secure, port),
-        );
-        append_set_cookies(&mut builder, clear_mfa_pending_cookie_headers(secure, port));
-        append_set_cookies(
-            &mut builder,
-            clear_login_return_cookie_headers(secure, port),
-        );
-        return builder.body(
-            serde_json::json!({
-                "ok": true,
-                "redirect": location,
-                "fade": true,
-            })
-            .to_string(),
-        );
-    }
-    let mut builder = HttpResponse::SeeOther();
-    builder.append_header(("Location", location));
+    let location = signed_in_destination(username, next);
+    session_success_reply(token, username, secure, port, &location, json)
+}
+
+pub(crate) fn session_success_reply(
+    token: &str,
+    username: &str,
+    secure: bool,
+    port: Option<u16>,
+    location: &str,
+    json: bool,
+) -> HttpResponse {
+    let mut builder = if json {
+        HttpResponse::Ok()
+    } else {
+        HttpResponse::SeeOther()
+    };
     append_set_cookies(
         &mut builder,
         issue_session_cookie_headers(token, secure, port),
@@ -231,7 +238,13 @@ pub(crate) fn login_success_response(
         &mut builder,
         clear_login_return_cookie_headers(secure, port),
     );
-    builder.finish()
+    if json {
+        builder.json(serde_json::json!({
+            "ok": true, "redirect": location, "username": username, "fade": true,
+        }))
+    } else {
+        builder.insert_header(("Location", location)).finish()
+    }
 }
 
 fn resolve_next_from_request(
@@ -585,9 +598,7 @@ fn finish_pending_without_mfa_factors(
 }
 
 fn redirect_authed_after_login(username: &str, next: Option<&str>) -> HttpResponse {
-    let location = crate::account_security::post_login_security_path(username)
-        .map(str::to_string)
-        .unwrap_or_else(|| post_login_location(next));
+    let location = signed_in_destination(username, next);
     HttpResponse::SeeOther()
         .append_header(("Location", location))
         .finish()

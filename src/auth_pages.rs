@@ -446,6 +446,9 @@ pub struct MfaPageOptions {
 const MFA_SESSION_WATCH_JS: &str = r#"
 (function(){
   var back=(document.getElementById('cpn-mfa-back')||{}).href||'/login';
+  var probe='/login/2fa/session';
+  var next=document.body.getAttribute('data-login-next');
+  if(next) probe+='?next='+encodeURIComponent(next);
   var leaving=false;
   var passkeyAutoStarted=false;
   function maybeAutoPasskey(){
@@ -456,8 +459,22 @@ const MFA_SESSION_WATCH_JS: &str = r#"
       if(typeof cpnMfaPasskey==='function') cpnMfaPasskey({auto:true});
     },180);
   }
-  window.cpnMfaExpired=function(msg){
-    if(leaving) return; leaving=true;
+  window.cpnMfaDone=function(dest){
+    if(window.__cpnMfaDone) return;
+    window.__cpnMfaDone=true; leaving=true; window.__cpnMfaLeaving=true;
+    var status=document.getElementById('cpn-passkey-login-status');
+    if(status){ status.textContent=''; status.style.color=''; status.style.fontWeight=''; }
+    var b=document.getElementById('i18n-login-error');
+    if(b){ b.hidden=true; b.setAttribute('hidden',''); b.textContent=''; }
+    var go=dest||'/dashboard';
+    try{
+      var next=document.body.getAttribute('data-login-next');
+      if(!dest&&next&&next.charAt(0)==='/'&&next.charAt(1)!=='/') go=next;
+    }catch(e){}
+    location.replace(go);
+  };
+  function showExpired(msg){
+    if(leaving||window.__cpnMfaDone) return; leaving=true;
     window.__cpnMfaLeaving=true;
     try{ if(window.__cpnPasskeyAbort) window.__cpnPasskeyAbort.abort(); }catch(e){}
     var status=document.getElementById('cpn-passkey-login-status');
@@ -474,18 +491,42 @@ const MFA_SESSION_WATCH_JS: &str = r#"
         dest=u.pathname+u.search;
       }
     }catch(e){}
-    setTimeout(function(){ location.replace(dest); },1200);
-  };
-  function check(){
-    if(leaving) return;
-    fetch('/login/2fa/session',{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+    setTimeout(function(){
+      // Last look: a session may have been created while the notice was showing.
+      fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if(d&&d.signed_in){ window.__cpnMfaDone=false; window.cpnMfaDone(d.redirect); }
+          else location.replace(dest);
+        })
+        .catch(function(){ location.replace(dest); });
+    },1200);
+  }
+  // Pending MFA cookie missing: confirm with the server first. When sign-in already
+  // succeeded (duplicate request, slow navigation) go to the dashboard, never show the error.
+  window.cpnMfaExpired=function(msg){
+    if(leaving||window.__cpnMfaDone) return;
+    fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if(d && d.valid===false) window.cpnMfaExpired();
+        if(d&&d.signed_in) window.cpnMfaDone(d.redirect);
+        else showExpired(msg);
+      })
+      .catch(function(){ showExpired(msg); });
+  };
+  function check(){
+    if(leaving||window.__cpnMfaDone) return;
+    fetch(probe,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(leaving||window.__cpnMfaDone) return;
+        if(d && d.signed_in) window.cpnMfaDone(d.redirect);
+        else if(d && d.valid===false) showExpired();
         else maybeAutoPasskey();
       })
       .catch(function(){});
   }
+  document.addEventListener('submit',function(){ window.__cpnMfaDone=true; leaving=true; },true);
   setInterval(check,15000);
   check();
   document.addEventListener('visibilitychange',function(){ if(!document.hidden) check(); });
@@ -968,6 +1009,39 @@ mod tests {
             html.contains("__cpnPasskeyAbort") || html.contains("Waiting for authenticator"),
             "passkey wait state must be clearable on expiry"
         );
+    }
+    #[test]
+    fn mfa_page_never_shows_expired_error_after_successful_sign_in() {
+        let html = panel_mfa_html(
+            &InstallerStatus::default(),
+            None,
+            Some("/dashboard"),
+            MfaPageOptions {
+                totp_available: true,
+                passkey_available: true,
+            },
+        );
+        assert!(
+            html.contains("cpnMfaDone"),
+            "watcher must expose a success path"
+        );
+        assert!(
+            html.contains("d.signed_in") || html.contains("d&&d.signed_in"),
+            "session probe must treat a live panel session as success"
+        );
+        assert!(
+            html.contains("window.__cpnMfaDone"),
+            "success flag must suppress the expired-session error"
+        );
+        let expired = html.find("function showExpired").expect("showExpired");
+        let tail = &html[expired..];
+        assert!(tail.contains("fetch(probe,"));
+        assert!(tail.contains("signed_in"));
+        let entry = html
+            .find("window.cpnMfaExpired=function")
+            .expect("cpnMfaExpired");
+        let entry_tail = &html[entry..entry + 700];
+        assert!(entry_tail.contains("fetch(probe,"));
     }
     #[test]
     fn mfa_page_passkey_only_shows_operator_recovery_hint() {

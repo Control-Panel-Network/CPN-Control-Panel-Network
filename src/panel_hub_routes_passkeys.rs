@@ -5,6 +5,7 @@ use crate::account_passkeys::{
     PasskeyAuthenticatorMeta, PasskeySummary, delete_passkey, list_passkey_summaries,
     rename_passkey,
 };
+use crate::auth_api::panel_user_from_request;
 use crate::installer::AppState;
 use crate::login_service_gate::{
     evaluate_login_services, fail_closed_or_stale, login_services_ready,
@@ -264,7 +265,7 @@ fn services_unavailable_json() -> HttpResponse {
     json_err(actix_web::http::StatusCode::SERVICE_UNAVAILABLE, &message)
 }
 
-fn json_session_ok(
+pub(crate) fn json_session_ok(
     http: &HttpRequest,
     state: &AppState,
     session_user: &str,
@@ -272,25 +273,7 @@ fn json_session_ok(
 ) -> HttpResponse {
     let secret = session_secret(Some(&state.token));
     let token = create_session_token(session_user, &secret);
-    let response = crate::auth_api::login_success_response(http, &token, session_user, next);
-    let location = response
-        .headers()
-        .get(actix_web::http::header::LOCATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("/dashboard")
-        .to_string();
-    let mut builder = HttpResponse::Ok();
-    for cookie_hdr in response
-        .headers()
-        .get_all(actix_web::http::header::SET_COOKIE)
-    {
-        builder.append_header((actix_web::http::header::SET_COOKIE, cookie_hdr.clone()));
-    }
-    builder.json(serde_json::json!({
-        "ok": true,
-        "redirect": location,
-        "username": session_user,
-    }))
+    crate::auth_api::session_success(http, &token, session_user, next, true)
 }
 
 #[post("/login/passkey/start")]
@@ -417,11 +400,40 @@ fn mfa_pending_username(http: &HttpRequest, state: &AppState) -> Option<String> 
 
 /// Lightweight probe so an open /login/2fa page can leave once its session is gone.
 #[get("/login/2fa/session")]
-pub async fn login_mfa_session(http: HttpRequest, state: web::Data<Arc<AppState>>) -> HttpResponse {
-    let valid = mfa_pending_username(&http, &state).is_some();
+pub async fn login_mfa_session(
+    http: HttpRequest,
+    state: web::Data<Arc<AppState>>,
+    query: web::Query<std::collections::HashMap<String, String>>,
+) -> HttpResponse {
+    let pending = mfa_pending_username(&http, &state).is_some();
+    let dest = panel_user_from_request(&state, &http).map(|user| {
+        crate::auth_api::signed_in_destination(&user, query.get("next").map(String::as_str))
+    });
     HttpResponse::Ok()
         .insert_header(("Cache-Control", "no-store"))
-        .json(serde_json::json!({ "valid": valid, "redirect": "/login" }))
+        .json(mfa_session_probe_json(pending, dest.as_deref()))
+}
+
+/// JSON for `/login/2fa/session`. A full panel session means the sign-in already
+/// succeeded (the pending cookie is cleared on success), so the page must go to the
+/// dashboard and never show the expired-session error.
+pub(crate) fn mfa_session_probe_json(
+    pending: bool,
+    destination: Option<&str>,
+) -> serde_json::Value {
+    if let Some(dest) = destination {
+        serde_json::json!({
+            "valid": true,
+            "signed_in": true,
+            "redirect": dest,
+        })
+    } else {
+        serde_json::json!({
+            "valid": pending,
+            "signed_in": false,
+            "redirect": "/login",
+        })
+    }
 }
 
 #[post("/login/2fa/passkey/start")]
@@ -468,6 +480,25 @@ pub async fn passkey_mfa_finish(
     body: web::Json<PasskeyLoginFinishBody>,
 ) -> HttpResponse {
     let Some(pending_user) = mfa_pending_username(&http, &state) else {
+        // A duplicate finish (auto-start plus click, or a retry) can arrive after the
+        // first one already created the session and cleared the pending cookie. That is
+        // a success, not an expired sign-in.
+        if let Some(session_user) = panel_user_from_request(&state, &http) {
+            let cookie = http
+                .headers()
+                .get(actix_web::http::header::COOKIE)
+                .and_then(|value| value.to_str().ok());
+            let port = request_auth_cookie_port(&http);
+            let next = crate::login_next::first_safe_next(&[
+                body.next.as_deref(),
+                crate::login_next::read_login_return_cookie(cookie, port).as_deref(),
+            ]);
+            return json_ok(serde_json::json!({
+                "ok": true,
+                "redirect": crate::auth_api::signed_in_destination(&session_user, next.as_deref()),
+                "username": session_user,
+            }));
+        }
         return mfa_session_expired_json();
     };
     let webauthn = match webauthn_from_http(&http) {
@@ -510,4 +541,32 @@ pub async fn passkey_mfa_finish(
 
 pub fn passkey_list_for_profile(username: &str) -> Vec<PasskeySummary> {
     list_passkey_summaries(username)
+}
+
+#[cfg(test)]
+mod mfa_session_probe_tests {
+    use super::mfa_session_probe_json;
+
+    #[test]
+    fn signed_in_probe_is_success_not_expired() {
+        let v = mfa_session_probe_json(false, Some("/settings/version"));
+        assert_eq!(v["valid"], true);
+        assert_eq!(v["signed_in"], true);
+        assert_eq!(v["redirect"], "/settings/version");
+    }
+
+    #[test]
+    fn pending_only_probe_is_valid_and_stays_on_2fa() {
+        let v = mfa_session_probe_json(true, None);
+        assert_eq!(v["valid"], true);
+        assert_eq!(v["signed_in"], false);
+    }
+
+    #[test]
+    fn no_pending_and_no_session_is_expired() {
+        let v = mfa_session_probe_json(false, None);
+        assert_eq!(v["valid"], false);
+        assert_eq!(v["signed_in"], false);
+        assert_eq!(v["redirect"], "/login");
+    }
 }

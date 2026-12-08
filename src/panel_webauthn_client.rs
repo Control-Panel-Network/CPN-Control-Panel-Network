@@ -431,9 +431,12 @@ async function cpnMfaPasskey(opts){{
       credential:cpnCredToJson(cred),
       next:(document.body&&document.body.getAttribute('data-login-next'))||new URLSearchParams(location.search).get('next')||''
     }});
+    // Sign-in succeeded: stop the 2FA page watcher so it can never flash the expired-session error.
+    window.__cpnMfaDone=true; window.__cpnMfaLeaving=true;
     location.href=finish.redirect||'/dashboard';
   }}catch(err){{
     if(!cpnPasskeyStillCurrent(cer.seq)) return;
+    if(window.__cpnMfaDone) return;
     if(err&&err.name==='AbortError'&&window.__cpnMfaLeaving){{
       return;
     }}
@@ -463,6 +466,26 @@ async function cpnMfaPasskey(opts){{
 mod tests {
     use super::{passkey_client_script, passkey_user_message_logic_js};
 
+    #[test]
+    fn mfa_passkey_marks_success_before_navigating() {
+        let script = passkey_client_script();
+        let mfa = script
+            .find("async function cpnMfaPasskey")
+            .expect("cpnMfaPasskey");
+        let body = &script[mfa..];
+        let done = body.find("window.__cpnMfaDone=true").expect("done flag");
+        let nav = body
+            .find("location.href=finish.redirect")
+            .expect("redirect");
+        assert!(
+            done < nav,
+            "success flag must be set before navigation starts"
+        );
+        assert!(
+            body.contains("if(window.__cpnMfaDone) return;"),
+            "late errors after success must not surface"
+        );
+    }
     #[test]
     fn register_script_sends_next_and_prefers_profile_return() {
         let script = passkey_client_script();
