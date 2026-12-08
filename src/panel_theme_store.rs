@@ -26,6 +26,7 @@ pub fn themes_catalog_panel(username: &str, view: &str) -> String {
     <input type="email" id="cpn-theme-license-email" placeholder="License email (Shop Grant)" autocomplete="email">
     <input type="text" id="cpn-theme-activation-key" placeholder="Activation key" autocomplete="off">
     <input type="text" id="cpn-theme-redeem-id" placeholder="Theme id (e.g. obsidian-pro)" autocomplete="off">
+    <input type="hidden" id="cpn-theme-redeem-grant" value="">
     <button type="button" class="btn-primary" id="cpn-theme-redeem-btn">Redeem</button>
   </div>"#
         .to_string()
@@ -205,6 +206,10 @@ pub fn themes_catalog_panel(username: &str, view: &str) -> String {
     else if (t.update_available) badges += '<span class="plugin-badge update">Update</span>';
     else if (t.installed) badges += '<span class="plugin-badge installed">Installed</span>';
     else if (!t.locked) badges += '<span class="plugin-badge available">Available</span>';
+    if (t.animation) {{
+      badges += '<span class="plugin-badge paid">Animated upgrade</span>';
+      if (t.animation_entitled) badges += '<span class="plugin-badge entitled">Animation unlocked</span>';
+    }}
     return badges;
   }}
 
@@ -235,6 +240,13 @@ pub fn themes_catalog_panel(username: &str, view: &str) -> String {
       }}
       html += '<button type="button" class="manage-btn cpn-theme-uninstall" data-id="' + id + '">Uninstall</button>';
     }}
+    if (t.animation && !t.animation_entitled) {{
+      var animationBuy = esc(t.animation.purchase_url || "https://shop.newstargeted.com/shop/catalog?category=cpn");
+      var animationGrant = esc(t.animation.grant_plugin || "");
+      html += '<a class="manage-btn" href="' + animationBuy + '" target="_blank" rel="noopener noreferrer">Unlock animation</a>';
+      html += '<button type="button" class="manage-btn cpn-theme-fill-animation-redeem" data-id="' +
+        id + '" data-grant="' + animationGrant + '">Redeem animation</button>';
+    }}
     return html;
   }}
 
@@ -244,9 +256,22 @@ pub fn themes_catalog_panel(username: &str, view: &str) -> String {
         var id = btn.getAttribute("data-id") || "";
         var idInput = document.getElementById("cpn-theme-redeem-id");
         if (idInput) idInput.value = id;
+        var grantInput = document.getElementById("cpn-theme-redeem-grant");
+        if (grantInput) grantInput.value = "";
         var keyInput = document.getElementById("cpn-theme-activation-key");
         if (keyInput) keyInput.focus();
         statusEl.textContent = "Enter activation key for " + id + ", then Redeem.";
+      }});
+    }});
+    grid.querySelectorAll(".cpn-theme-fill-animation-redeem").forEach(function (btn) {{
+      btn.addEventListener("click", function () {{
+        var idInput = document.getElementById("cpn-theme-redeem-id");
+        if (idInput) idInput.value = btn.getAttribute("data-id") || "";
+        var grantInput = document.getElementById("cpn-theme-redeem-grant");
+        if (grantInput) grantInput.value = btn.getAttribute("data-grant") || "";
+        var keyInput = document.getElementById("cpn-theme-activation-key");
+        if (keyInput) keyInput.focus();
+        statusEl.textContent = "Enter the animation pack activation key, then Redeem.";
       }});
     }});
     grid.querySelectorAll(".cpn-theme-install").forEach(function (btn) {{
@@ -413,11 +438,17 @@ pub fn themes_catalog_panel(username: &str, view: &str) -> String {
       var themeId = (document.getElementById("cpn-theme-redeem-id") || {{}}).value || "";
       var key = (document.getElementById("cpn-theme-activation-key") || {{}}).value || "";
       var email = (document.getElementById("cpn-theme-license-email") || {{}}).value || "";
+      var grant = (document.getElementById("cpn-theme-redeem-grant") || {{}}).value || "";
       statusEl.textContent = "Redeeming activation key...";
       cpnDesignFetchJson("/api/panel/themes/redeem", {{
         method: "POST",
         headers: {{ "Content-Type": "application/json", "Accept": "application/json" }},
-        body: JSON.stringify({{ id: themeId, activation_key: key, license_email: email }})
+        body: JSON.stringify({{
+          id: themeId,
+          activation_key: key,
+          license_email: email,
+          grant_plugin: grant
+        }})
       }}).then(function (data) {{
         statusEl.textContent = (data && data.message) ? data.message : "Theme unlocked.";
         load(false);

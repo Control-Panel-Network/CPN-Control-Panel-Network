@@ -303,7 +303,41 @@ pub async fn panel_themes_apply(
             }
         }
     };
-    let extra_css = load_installed_theme_extra_css(&theme.id);
+    if crate::theme_entitlements::theme_is_paid(&theme.pricing) {
+        if theme.grant_plugin.trim().is_empty() {
+            let error = "Paid theme package is missing its entitlement identifier";
+            log_theme_action(&user, "theme.apply", id, false, error);
+            return json_err(400, error);
+        }
+        if let Err(error) =
+            crate::theme_entitlements::ensure_paid_theme_entitled(&theme.id, &theme.grant_plugin)
+        {
+            log_theme_action(&user, "theme.apply", id, false, &error);
+            return json_err(403, &error);
+        }
+    }
+    let mut extra_css = load_installed_theme_extra_css(&theme.id);
+    let mut animation_enabled = false;
+    let mut animation_message = "Static background active".to_string();
+    if let Some(animation) = theme.animation.as_ref() {
+        match crate::theme_animation::verify_animation_entitlement(&theme.id, animation) {
+            Ok(_) => {
+                match crate::theme_animation::load_installed_animation_css(&theme.id, animation) {
+                    Ok(animation_css) => {
+                        let combined = match extra_css.take() {
+                            Some(base) => format!("{base}\n{animation_css}"),
+                            None => animation_css,
+                        };
+                        extra_css = Some(combined);
+                        animation_enabled = true;
+                        animation_message = format!("{} enabled", animation.label);
+                    }
+                    Err(error) => animation_message = error,
+                }
+            }
+            Err(error) => animation_message = error,
+        }
+    }
     match save_custom_tokens_with_theme(
         theme.tokens.clone(),
         Some(&theme.id),
@@ -323,7 +357,7 @@ pub async fn panel_themes_apply(
                 "theme.apply",
                 &theme.id,
                 true,
-                &format!("Applied {}", theme.name),
+                &format!("Applied {} ({animation_message})", theme.name),
             );
             let mut payload = design_public_json(&design);
             if let Some(obj) = payload.as_object_mut() {
@@ -335,6 +369,24 @@ pub async fn panel_themes_apply(
                     "has_background".into(),
                     serde_json::json!(theme.background.is_some()),
                 );
+                obj.insert(
+                    "animation_available".into(),
+                    serde_json::json!(theme.animation.is_some()),
+                );
+                obj.insert(
+                    "animation_enabled".into(),
+                    serde_json::json!(animation_enabled),
+                );
+                obj.insert(
+                    "animation_message".into(),
+                    serde_json::json!(animation_message),
+                );
+                if let Some(animation) = theme.animation.as_ref() {
+                    obj.insert(
+                        "animation_purchase_url".into(),
+                        serde_json::json!(animation.purchase_url.clone()),
+                    );
+                }
                 if let Some(mode) = synced_color {
                     obj.insert("color_mode".into(), serde_json::json!(mode.as_str()));
                 }
