@@ -283,16 +283,14 @@ mod tests {
         assert!(html_has_attachment_slot(
             "<!-- ko foreach: $root.pluginSlot('messageView.attachment') -->"
         ));
-        assert!(!html_has_attachment_slot("pluginSlot('messageView.beforeBody')"));
+        assert!(!html_has_attachment_slot(
+            "pluginSlot('messageView.beforeBody')"
+        ));
     }
 
     #[test]
     fn patches_exact_tachyon_markers() {
-        let html = format!(
-            "header\n{}{}footer\n",
-            tabbed_detailed(),
-            tabbed_simple()
-        );
+        let html = format!("header\n{}{}footer\n", tabbed_detailed(), tabbed_simple());
         let out = insert_attachment_slots(&html).expect("patch");
         assert_eq!(out.matches(SLOT_NEEDLE).count(), 2);
         assert!(out.contains("attachment: $parent"));
