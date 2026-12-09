@@ -305,7 +305,7 @@ mod tests {
         assert!(!html_has_attachment_slot(&html));
         let out = insert_attachment_slots(&html).expect("relaxed patch");
         assert!(html_has_attachment_slot(&out));
-        assert!(out.contains("VirusTotal") == false);
+        assert!(!out.contains("VirusTotal"));
         assert!(out.contains("pluginSlot('messageView.attachment')"));
     }
 
