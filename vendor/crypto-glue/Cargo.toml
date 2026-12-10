@@ -126,7 +126,7 @@ features = [
 version = "0.14"
 
 [dependencies.p521]
-version = "0.14"
+version = "0.14.1"
 
 [dependencies.pbkdf2]
 version = "0.13"
