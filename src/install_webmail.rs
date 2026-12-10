@@ -384,6 +384,11 @@ pub(crate) async fn install_webmail(
                 crate::install_tachyon_virustotal::ensure_tachyon_virustotal_default,
             )
             .await;
+            // Ensure messageView.attachment slot exists for attachment plugins.
+            let _ = tokio::task::spawn_blocking(
+                crate::install_tachyon_attachment_slot::ensure_tachyon_messageview_attachment_slot,
+            )
+            .await;
         }
         MailSystem::Nextsnapmail => {
             return Err(

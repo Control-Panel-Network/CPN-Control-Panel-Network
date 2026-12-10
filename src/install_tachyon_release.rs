@@ -317,6 +317,9 @@ fn reapply_after_new_version() {
     crate::install_selinux_mail::ensure_webmail_selinux();
     // Admin SSO hooks live in the new version directory's ActionsAdmin.php.
     let _ = crate::tachyon_admin_bridge_install::ensure_admin_bridge();
+    // Core templates from a fresh version tarball may lack messageView.attachment.
+    let _ = crate::install_tachyon_attachment_slot::ensure_tachyon_messageview_attachment_slot();
+    let _ = crate::install_tachyon_virustotal::ensure_tachyon_virustotal_default();
     let _ = Command::new("systemctl")
         .args(["reload", "php-fpm"])
         .status();

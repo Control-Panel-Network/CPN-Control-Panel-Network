@@ -51,6 +51,15 @@ pub fn ensure_snappymail_operator_defaults() -> Result<(), String> {
     let _ = crate::install_webmail_openpgp::ensure_webmail_openpgp_defaults();
     // VirusTotal Tachyon extension: install + enable by default (API key optional).
     let _ = crate::install_tachyon_virustotal::ensure_tachyon_virustotal_default();
+    // Keep messageView.attachment plugin slot in core MailMessageView.html (VirusTotal
+    // 1.0.2+ and other attachment plugins). Re-apply after tip/package template replace.
+    match crate::install_tachyon_attachment_slot::ensure_tachyon_messageview_attachment_slot() {
+        Ok(msg) if msg.starts_with("Tachyon messageView.attachment: patched") => {
+            eprintln!("[webmail-tachyon-slot] [info] {msg}");
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("[webmail-tachyon-slot] [warn] {e}"),
+    }
     Ok(())
 }
 

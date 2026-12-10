@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tachyon VirusTotal attachment Check/Submit after tip-upgrade**: Webmail heal, Tachyon install, and post-version activate now ensure `MailMessageView.html` exposes the Knockout `messageView.attachment` plugin slot. Upstream 4.8.0 core templates may omit it, so package/tip upgrades that replace the template no longer wipe a one-off host patch. Idempotent, backs up under `/home/backup/cpn-tachyon-attachment-slot/` before the first edit, and is safe when VirusTotal is not installed.
+
 ## [1.4.15] - 03/12/2026
 
 Patch release after v1.4.14. Durable OpenLiteSpeed stability heal (LSAPI pool normalization, worker distress watchdog), subdomain mail-support routing and orphan mail DNS cleanup, live mailbox passdb sync and MariaDB defaults lifetime, site access logs outside document roots, panel HTTPS alias SNI on OLS, dashboard full overview after login with hideable widgets, sidebar session countdown and resizable scroll layout, panel hostname listener map retarget, and notification asset cache bust after tip upgrades.
