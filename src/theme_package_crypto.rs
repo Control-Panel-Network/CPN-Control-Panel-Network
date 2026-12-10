@@ -318,24 +318,25 @@ mod tests {
 
     #[test]
     fn instance_secret_is_not_debugged() {
+        let secret: [u8; INSTANCE_KEY_BYTES] = rand::rng().random();
         let identity = ThemeInstanceIdentity {
             instance_id: "a".repeat(64),
-            secret: [7; 32],
+            secret,
         };
         let debug = format!("{identity:?}");
         assert!(debug.contains("[redacted]"));
-        assert!(!debug.contains(&B64.encode([7; 32])));
+        assert!(!debug.contains(&B64.encode(secret)));
     }
 
     #[test]
     fn redistributed_envelope_fails_on_another_instance() {
         let licensed = ThemeInstanceIdentity {
             instance_id: "a".repeat(64),
-            secret: [7; 32],
+            secret: rand::rng().random(),
         };
         let other = ThemeInstanceIdentity {
             instance_id: "b".repeat(64),
-            secret: [9; 32],
+            secret: rand::rng().random(),
         };
         let envelope = seal_for(&licensed, b"paid theme archive");
         assert_eq!(
