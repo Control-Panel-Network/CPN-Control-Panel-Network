@@ -1,4 +1,4 @@
-# CPN Ã‚Â· Control Panel Network
+# CPN · Control Panel Network
 
 > [!WARNING]
 > **v1.4.15** is the current stable release (first stable was **v1.0.0**) of CPN Control Panel Network, following the 0.2.x alpha line (last alpha tip v0.2.6-alpha.50). Keep backups, test upgrades on a staging host first, and read [Platform Support](docs/SUPPORT.md) before important hosts.
