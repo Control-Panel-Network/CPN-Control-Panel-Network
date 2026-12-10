@@ -5,6 +5,7 @@
 use crate::account::{data_dir, now_unix};
 use crate::panel_theme::{DesignTokens, ThemeBackground};
 use crate::plugins_catalog::curl_bytes;
+use crate::theme_animation::ThemeAnimation;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -40,6 +41,8 @@ pub struct ThemeCatalogEntry {
     pub tokens: DesignTokens,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<ThemeBackground>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<ThemeAnimation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,9 +142,15 @@ struct ThemeJsonFile {
     author: String,
     #[serde(default)]
     version: String,
+    #[serde(default = "default_free_pricing")]
+    pricing: String,
+    #[serde(default)]
+    grant_plugin: String,
     tokens: DesignTokens,
     #[serde(default)]
     background: Option<ThemeBackground>,
+    #[serde(default)]
+    animation: Option<ThemeAnimation>,
 }
 
 fn parse_theme_file(fallback_id: &str, body: &str) -> Result<ThemeCatalogEntry, String> {
@@ -171,6 +180,10 @@ fn parse_theme_file(fallback_id: &str, body: &str) -> Result<ThemeCatalogEntry, 
         }
         None => None,
     };
+    let animation = match parsed.animation {
+        Some(animation) => Some(animation.validate()?),
+        None => None,
+    };
     Ok(ThemeCatalogEntry {
         id,
         name: parsed.name.trim().to_string(),
@@ -189,12 +202,17 @@ fn parse_theme_file(fallback_id: &str, body: &str) -> Result<ThemeCatalogEntry, 
         } else {
             parsed.version.trim().to_string()
         },
-        pricing: default_free_pricing(),
-        grant_plugin: String::new(),
+        pricing: if parsed.pricing.trim().is_empty() {
+            default_free_pricing()
+        } else {
+            parsed.pricing.trim().to_ascii_lowercase()
+        },
+        grant_plugin: parsed.grant_plugin.trim().to_ascii_lowercase(),
         purchase_url: String::new(),
         store_url: String::new(),
         tokens,
         background,
+        animation,
     })
 }
 
@@ -324,6 +342,7 @@ pub fn merge_with_paid_catalog(mut free: Vec<ThemeCatalogEntry>) -> Vec<ThemeCat
             store_url: meta.store_url,
             tokens: meta.tokens,
             background: meta.background,
+            animation: None,
         });
     }
     free.sort_by(|a, b| {
@@ -368,6 +387,8 @@ mod tests {
         }"##;
         let theme = parse_theme_file("ocean-blue", body).unwrap();
         assert_eq!(theme.id, "ocean-blue");
+        assert_eq!(theme.pricing, "free");
+        assert!(theme.grant_plugin.is_empty());
         assert_eq!(theme.tokens.accent, "#2563eb");
         assert!(theme.background.is_some());
         assert_eq!(
@@ -378,5 +399,32 @@ mod tests {
             theme.background.as_ref().unwrap().image.as_deref(),
             Some("assets/bg.webp")
         );
+    }
+
+    #[test]
+    fn parse_theme_json_validates_paid_animation_metadata() {
+        let body = r##"{
+          "id": "winter-christmas",
+          "name": "Winter Christmas",
+          "tokens": {
+            "accent": "#a61f3d",
+            "accent_focus": "#86162f",
+            "radius_px": 14,
+            "density": "comfortable",
+            "font_scale": 1.02
+          },
+          "animation": {
+            "css": "animation.css",
+            "grant_plugin": "cpn-themes-premium-pack",
+            "label": "Animated snowfall",
+            "purchase_url": "https://shop.newstargeted.com/shop/product/cpn-themes-premium-pack",
+            "delivery": "protected-api"
+          }
+        }"##;
+        let theme = parse_theme_file("winter-christmas", body).unwrap();
+        let animation = theme.animation.unwrap();
+        assert_eq!(animation.css, "animation.css");
+        assert_eq!(animation.grant_plugin, "cpn-themes-premium-pack");
+        assert_eq!(animation.delivery, "protected-api");
     }
 }

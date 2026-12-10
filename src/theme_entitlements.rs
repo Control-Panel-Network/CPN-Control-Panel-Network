@@ -2,10 +2,16 @@
 
 use crate::account::{data_dir, now_unix};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, process::Command};
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
 const API_BASE: &str = "https://api.newstargeted.com";
 const VERIFY_PATH: &str = "/api/cpn-themes/v1/verify";
+const UNLOCK_PATH: &str = "/api/cpn-themes/v1/unlock";
 const PACKAGE_PATH: &str = "/api/cpn-themes/v1/package";
 const PAID_CATALOG_PATH: &str = "/api/cpn-themes/v1/catalog";
 
@@ -29,6 +35,10 @@ pub struct ThemeLicenseEntry {
     pub entitled: bool,
     #[serde(default)]
     pub verified_at_unix: u64,
+    #[serde(default)]
+    pub expires_at_unix: u64,
+    #[serde(default)]
+    pub instance_id: String,
     #[serde(default)]
     pub via: String,
 }
@@ -67,7 +77,7 @@ pub fn load_theme_licenses() -> ThemeLicenseFile {
     })
 }
 
-fn save_theme_licenses(file: &ThemeLicenseFile) -> Result<(), String> {
+pub(crate) fn save_theme_licenses(file: &ThemeLicenseFile) -> Result<(), String> {
     let path = licenses_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Could not create data dir: {e}"))?;
@@ -90,14 +100,14 @@ pub fn theme_is_paid(pricing: &str) -> bool {
 
 pub fn local_theme_entitled(theme_id: &str) -> bool {
     let id = theme_id.trim().to_ascii_lowercase();
-    load_theme_licenses()
-        .entries
-        .iter()
-        .any(|e| e.theme_id.eq_ignore_ascii_case(&id) && e.entitled)
+    let now = now_unix();
+    load_theme_licenses().entries.iter().any(|entry| {
+        entry.theme_id.eq_ignore_ascii_case(&id) && entry.entitled && entry.expires_at_unix > now
+    })
 }
 
 fn curl_json_post(url: &str, body: &str) -> Result<serde_json::Value, String> {
-    let output = Command::new("curl")
+    let mut child = Command::new("curl")
         .args([
             "--fail",
             "--silent",
@@ -113,11 +123,23 @@ fn curl_json_post(url: &str, body: &str) -> Result<serde_json::Value, String> {
             "-H",
             "User-Agent: cpn-panel-themes/1.0",
             "--data-binary",
-            body,
+            "@-",
             url,
         ])
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("Could not call theme API: {e}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or_else(|| "Could not open theme API request stream".to_string())?
+        .write_all(body.as_bytes())
+        .map_err(|e| format!("Could not write theme API request: {e}"))?;
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("Could not wait for theme API: {e}"))?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
@@ -127,42 +149,6 @@ fn curl_json_post(url: &str, body: &str) -> Result<serde_json::Value, String> {
     }
     let raw = String::from_utf8_lossy(&output.stdout);
     serde_json::from_str(&raw).map_err(|e| format!("Invalid theme API JSON: {e}"))
-}
-
-fn curl_bytes_post(url: &str, body: &str) -> Result<Vec<u8>, String> {
-    let output = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--max-time",
-            "60",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/json",
-            "-H",
-            "Accept: application/gzip, application/json",
-            "-H",
-            "User-Agent: cpn-panel-themes/1.0",
-            "--data-binary",
-            body,
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("Could not download theme package: {e}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        let body_hint = String::from_utf8_lossy(&output.stdout);
-        if body_hint.trim_start().starts_with('{') {
-            return Err(body_hint.chars().take(240).collect());
-        }
-        return Err(format!(
-            "Theme package download failed: {}",
-            err.trim().chars().take(160).collect::<String>()
-        ));
-    }
-    Ok(output.stdout)
 }
 
 /// Fetch paid theme metadata from api.newstargeted.com (public catalog).
@@ -300,6 +286,8 @@ pub fn redeem_theme_activation_key(
         activation_key: key.to_string(),
         entitled: true,
         verified_at_unix: now_unix(),
+        expires_at_unix: now_unix().saturating_add(900),
+        instance_id: String::new(),
         via: resp
             .get("via")
             .and_then(|v| v.as_str())
@@ -363,6 +351,8 @@ pub fn ensure_paid_theme_entitled(theme_id: &str, grant_plugin: &str) -> Result<
         activation_key: String::new(),
         entitled: true,
         verified_at_unix: now_unix(),
+        expires_at_unix: now_unix().saturating_add(900),
+        instance_id: String::new(),
         via: "shop_grant".into(),
     };
     let mut file = licenses;
@@ -373,20 +363,93 @@ pub fn ensure_paid_theme_entitled(theme_id: &str, grant_plugin: &str) -> Result<
     Ok(())
 }
 
-pub fn download_paid_theme_package(theme_id: &str) -> Result<Vec<u8>, String> {
-    let licenses = load_theme_licenses();
+pub fn download_protected_theme_component(
+    theme_id: &str,
+    grant_plugin: &str,
+    component: &str,
+) -> Result<Vec<u8>, String> {
+    let mut licenses = load_theme_licenses();
     let entry = licenses
         .entries
         .iter()
-        .find(|e| e.theme_id.eq_ignore_ascii_case(theme_id) && e.entitled)
-        .ok_or_else(|| "Not entitled to download this paid theme".to_string())?;
-    let payload = serde_json::json!({
+        .find(|entry| {
+            entry.theme_id.eq_ignore_ascii_case(theme_id)
+                || entry.grant_plugin.eq_ignore_ascii_case(grant_plugin)
+        })
+        .cloned();
+    let activation_key = entry
+        .as_ref()
+        .map(|value| value.activation_key.clone())
+        .unwrap_or_default();
+    if activation_key.is_empty() && licenses.license_email.trim().is_empty() {
+        return Err(
+            "This paid theme component needs an active Shop Grant or activation key.".into(),
+        );
+    }
+
+    let identity = crate::theme_package_crypto::load_or_create_theme_instance()?;
+    let unlock_payload = serde_json::json!({
         "theme_id": theme_id,
-        "activation_key": entry.activation_key,
+        "component": component,
+        "activation_key": activation_key,
         "user_email": licenses.license_email,
+        "instance_id": identity.instance_id,
+        "instance_key": identity.instance_key_base64(),
     });
-    let url = format!("{API_BASE}{PACKAGE_PATH}");
-    curl_bytes_post(&url, &payload.to_string())
+    let unlock_url = format!("{API_BASE}{UNLOCK_PATH}");
+    let unlock_value = curl_json_post(&unlock_url, &unlock_payload.to_string())?;
+    let unlock: crate::theme_package_crypto::UnlockResponse = serde_json::from_value(unlock_value)
+        .map_err(|_| "Theme unlock service returned invalid data".to_string())?;
+    if !unlock.success || !unlock.has_access || unlock.unlock_token.trim().is_empty() {
+        return Err(if unlock.message.trim().is_empty() {
+            "Paid theme entitlement was denied".into()
+        } else {
+            unlock.message
+        });
+    }
+
+    let package_payload = serde_json::json!({
+        "theme_id": theme_id,
+        "component": component,
+        "instance_id": identity.instance_id,
+        "instance_key": identity.instance_key_base64(),
+        "unlock_token": unlock.unlock_token,
+    });
+    let package_url = format!("{API_BASE}{PACKAGE_PATH}");
+    let package_value = curl_json_post(&package_url, &package_payload.to_string())?;
+    let envelope: crate::theme_package_crypto::ProtectedThemeEnvelope =
+        serde_json::from_value(package_value)
+            .map_err(|_| "Protected theme package response was invalid".to_string())?;
+    let bytes = crate::theme_package_crypto::decrypt_theme_envelope(
+        &identity, &envelope, theme_id, component,
+    )?;
+
+    let verified_at = now_unix();
+    let refreshed = ThemeLicenseEntry {
+        theme_id: theme_id.to_ascii_lowercase(),
+        grant_plugin: grant_plugin.to_string(),
+        activation_key,
+        entitled: true,
+        verified_at_unix: verified_at,
+        expires_at_unix: unlock.expires_at.max(verified_at.saturating_add(60)),
+        instance_id: identity.instance_id,
+        via: if unlock.via.trim().is_empty() {
+            "protected_unlock".into()
+        } else {
+            unlock.via
+        },
+    };
+    licenses.entries.retain(|existing| {
+        !(existing.theme_id.eq_ignore_ascii_case(theme_id)
+            && existing.grant_plugin.eq_ignore_ascii_case(grant_plugin))
+    });
+    licenses.entries.push(refreshed);
+    save_theme_licenses(&licenses)?;
+    Ok(bytes)
+}
+
+pub fn download_paid_theme_package(theme_id: &str, grant_plugin: &str) -> Result<Vec<u8>, String> {
+    download_protected_theme_component(theme_id, grant_plugin, "theme")
 }
 
 pub fn shop_purchase_url() -> &'static str {
@@ -399,41 +462,4 @@ pub fn store_category_url() -> &'static str {
 
 pub fn shop_grants_admin_url() -> &'static str {
     "https://api.newstargeted.com/admin/shop-grants"
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::account::with_test_data_dir;
-
-    #[test]
-    fn paid_pricing_helper() {
-        assert!(theme_is_paid("paid"));
-        assert!(theme_is_paid("Premium"));
-        assert!(!theme_is_paid("free"));
-    }
-
-    #[test]
-    fn local_entitlement_roundtrip() {
-        with_test_data_dir(|| {
-            assert!(!local_theme_entitled("obsidian-pro"));
-            let mut file = ThemeLicenseFile {
-                schema_version: 1,
-                license_email: "ops@example.com".into(),
-                entries: vec![ThemeLicenseEntry {
-                    theme_id: "obsidian-pro".into(),
-                    grant_plugin: "cpn-theme-obsidian-pro".into(),
-                    activation_key: "TEST-KEY".into(),
-                    entitled: true,
-                    verified_at_unix: 1,
-                    via: "test".into(),
-                }],
-            };
-            save_theme_licenses(&file).unwrap();
-            assert!(local_theme_entitled("obsidian-pro"));
-            file.entries.clear();
-            save_theme_licenses(&file).unwrap();
-            assert!(!local_theme_entitled("obsidian-pro"));
-        });
-    }
 }

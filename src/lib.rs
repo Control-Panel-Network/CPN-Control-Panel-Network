@@ -604,7 +604,12 @@ pub mod tachyon_admin_bridge;
 pub mod tachyon_admin_bridge_install;
 pub mod tachyon_admin_bridge_php;
 pub mod tachyon_admin_session;
+pub mod theme_animation;
 pub mod theme_entitlements;
+#[cfg(test)]
+mod theme_entitlements_tests;
+pub mod theme_package_crypto;
+pub mod theme_paid_install;
 pub mod themes_catalog;
 pub mod themes_install;
 pub mod uninstall_confirm;

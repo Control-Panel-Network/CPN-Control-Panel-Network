@@ -20,6 +20,10 @@ const CATALOG_TARBALL: &str =
     "https://codeload.github.com/Control-Panel-Network/CPN-Themes/tar.gz/refs/heads/main";
 const SCHEMA_VERSION: u32 = 1;
 
+fn default_free_pricing() -> String {
+    "free".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledThemeManifest {
     pub schema_version: u32,
@@ -31,9 +35,15 @@ pub struct InstalledThemeManifest {
     pub installed_at_unix: u64,
     pub source: String,
     pub catalog_repo: String,
+    #[serde(default = "default_free_pricing")]
+    pub pricing: String,
+    #[serde(default)]
+    pub grant_plugin: String,
     pub tokens: DesignTokens,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<ThemeBackground>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<crate::theme_animation::ThemeAnimation>,
     #[serde(default)]
     pub has_theme_css: bool,
 }
@@ -192,11 +202,21 @@ pub fn load_installed_theme(id: &str) -> Result<InstalledThemeManifest, String> 
     if let Ok(raw) = fs::read_to_string(manifest_path(&id))
         && let Ok(mut manifest) = serde_json::from_str::<InstalledThemeManifest>(&raw)
     {
-        if manifest.background.is_none()
-            && let Ok(theme_raw) = fs::read_to_string(theme_json_path(&id))
+        if let Ok(theme_raw) = fs::read_to_string(theme_json_path(&id))
             && let Ok(entry) = crate::themes_catalog::parse_theme_json_for_install(&id, &theme_raw)
         {
-            manifest.background = entry.background;
+            if manifest.background.is_none() {
+                manifest.background = entry.background.clone();
+            }
+            if manifest.animation.is_none() {
+                manifest.animation = entry.animation.clone();
+            }
+            if manifest.pricing.trim().is_empty() || manifest.pricing == "free" {
+                manifest.pricing = entry.pricing;
+            }
+            if manifest.grant_plugin.trim().is_empty() {
+                manifest.grant_plugin = entry.grant_plugin;
+            }
         }
         manifest.has_theme_css = theme_css_path(&id).is_file();
         return Ok(manifest);
@@ -214,8 +234,11 @@ pub fn load_installed_theme(id: &str) -> Result<InstalledThemeManifest, String> 
         installed_at_unix: now_unix(),
         source: "catalog".into(),
         catalog_repo: themes_repo_slug().into(),
+        pricing: entry.pricing,
+        grant_plugin: entry.grant_plugin,
         tokens: entry.tokens,
         background: entry.background,
+        animation: entry.animation,
         has_theme_css: theme_css_path(&id).is_file(),
     })
 }
@@ -249,8 +272,8 @@ pub fn install_theme(theme_id: &str) -> Result<InstalledThemeManifest, String> {
     if let Ok(paid) = crate::theme_entitlements::fetch_paid_themes_catalog()
         && let Some(meta) = paid.iter().find(|p| p.id.eq_ignore_ascii_case(&id))
     {
-        crate::theme_entitlements::ensure_paid_theme_entitled(&id, &meta.grant_plugin)?;
-        let bytes = crate::theme_entitlements::download_paid_theme_package(&id)?;
+        let bytes =
+            crate::theme_entitlements::download_paid_theme_package(&id, &meta.grant_plugin)?;
         return install_theme_from_archive_bytes(&id, &bytes, "paid-api", "api.newstargeted.com");
     }
     let bytes = curl_bytes(CATALOG_TARBALL)?;
@@ -268,7 +291,13 @@ fn install_theme_from_archive_bytes(
     let extract = std::env::temp_dir().join(format!("cpn-theme-install-{}", std::process::id()));
     let _ = fs::remove_dir_all(&extract);
     fs::create_dir_all(&extract).map_err(|e| format!("Could not create temp dir: {e}"))?;
-    fs::write(&tar_path, bytes).map_err(|e| format!("Could not write tarball: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&extract, fs::Permissions::from_mode(0o700));
+    }
+    let _ = fs::remove_file(&tar_path);
+    crate::theme_paid_install::write_private(&tar_path, bytes)?;
     let status = Command::new("tar")
         .args(["-xzf"])
         .arg(&tar_path)
@@ -293,6 +322,9 @@ fn install_theme_from_archive_bytes(
         let _ = fs::remove_dir_all(&dest);
     }
     copy_dir_recursive(&src, &dest)?;
+    if source == "paid-api" {
+        crate::theme_paid_install::secure_paid_theme_tree(&dest)?;
+    }
     let _ = fs::remove_dir_all(&extract);
     let has_theme_css = dest.join("theme.css").is_file();
     let manifest = InstalledThemeManifest {
@@ -305,8 +337,11 @@ fn install_theme_from_archive_bytes(
         installed_at_unix: now_unix(),
         source: source.into(),
         catalog_repo: catalog_repo.into(),
+        pricing: entry.pricing.clone(),
+        grant_plugin: entry.grant_plugin.clone(),
         tokens: entry.tokens.clone(),
         background: entry.background.clone(),
+        animation: entry.animation.clone(),
         has_theme_css,
     };
     write_json(&manifest_path(id), &manifest)?;
@@ -318,6 +353,7 @@ fn install_theme_from_archive_bytes(
         "author": entry.author,
         "version": entry.version,
         "pricing": entry.pricing,
+        "grant_plugin": entry.grant_plugin,
         "tokens": entry.tokens,
     });
     if let Some(bg) = entry.background.as_ref()
@@ -326,6 +362,14 @@ fn install_theme_from_archive_bytes(
         obj.insert(
             "background".into(),
             serde_json::to_value(bg).unwrap_or(serde_json::Value::Null),
+        );
+    }
+    if let Some(animation) = entry.animation.as_ref()
+        && let Some(obj) = theme_json.as_object_mut()
+    {
+        obj.insert(
+            "animation".into(),
+            serde_json::to_value(animation).unwrap_or(serde_json::Value::Null),
         );
     }
     write_json(&theme_json_path(id), &theme_json)?;
@@ -354,6 +398,7 @@ pub struct ThemeStoreRow {
     pub status: String,
     pub locked: bool,
     pub entitled: bool,
+    pub animation_entitled: bool,
     /// Authenticated same-origin preview image URL when a package image exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
@@ -380,11 +425,18 @@ pub fn enrich_catalog_for_store(
                 .unwrap_or(false);
             let is_paid = crate::theme_entitlements::theme_is_paid(&entry.pricing);
             let entitled = if is_paid {
-                crate::theme_entitlements::local_theme_entitled(&entry.id) || installed_flag
+                crate::theme_entitlements::local_theme_entitled(&entry.id)
             } else {
                 true
             };
-            let locked = is_paid && !entitled && !installed_flag;
+            let locked = is_paid && !entitled;
+            let animation_entitled = entry
+                .animation
+                .as_ref()
+                .map(|animation| {
+                    crate::theme_animation::animation_locally_entitled(&animation.grant_plugin)
+                })
+                .unwrap_or(false);
             let status = if active {
                 "Active".to_string()
             } else if locked {
@@ -419,6 +471,7 @@ pub fn enrich_catalog_for_store(
                 status,
                 locked,
                 entitled,
+                animation_entitled,
                 preview_url,
             }
         })
