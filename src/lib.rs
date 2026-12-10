@@ -98,6 +98,7 @@ pub mod install_snappymail_prefs;
 pub mod install_snappymail_repo;
 pub mod install_snappymail_retire;
 pub mod install_snappymail_retire_db;
+pub mod install_tachyon_attachment_slot;
 pub mod install_tachyon_prune;
 pub mod install_tachyon_release;
 pub mod install_tachyon_virustotal;
