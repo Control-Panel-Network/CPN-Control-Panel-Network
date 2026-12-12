@@ -1,4 +1,4 @@
-﻿//! Ensure ACME certbot is installed and on PATH (Alma/RHEL dnf or Debian apt).
+//! Ensure ACME certbot is installed and on PATH (Alma/RHEL dnf or Debian apt).
 
 use std::process::{Command, Stdio};
 
@@ -27,10 +27,7 @@ pub fn certbot_command() -> (&'static str, Vec<String>) {
     if certbot_version_ok("certbot", &[]) {
         ("certbot", Vec::new())
     } else if certbot_version_ok("python3", &["-m", "certbot"]) {
-        (
-            "python3",
-            vec!["-m".into(), "certbot".into()],
-        )
+        ("python3", vec!["-m".into(), "certbot".into()])
     } else {
         ("certbot", Vec::new())
     }

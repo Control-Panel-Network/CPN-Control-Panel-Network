@@ -52,7 +52,7 @@ fn live_layout_ok(dir: &Path) -> bool {
     if !(readable_file(&full) && readable_file(&key)) {
         return false;
     }
-  // Standard certbot layout uses symlinks; plain files are still usable on disk.
+    // Standard certbot layout uses symlinks; plain files are still usable on disk.
     true
 }
 
@@ -126,13 +126,10 @@ fn lineage_score(l: &LeLineage) -> u64 {
 pub fn resolve_letsencrypt_material(primary: &str) -> Option<(PathBuf, PathBuf, String)> {
     let mut candidates = list_le_lineage_candidates(primary);
     candidates.sort_by(|a, b| lineage_score(b).cmp(&lineage_score(a)));
-    candidates.into_iter().next().map(|l| {
-        (
-            l.fullchain.clone(),
-            l.privkey.clone(),
-            l.name.clone(),
-        )
-    })
+    candidates
+        .into_iter()
+        .next()
+        .map(|l| (l.fullchain.clone(), l.privkey.clone(), l.name.clone()))
 }
 
 pub fn push_letsencrypt_cert_candidates(out: &mut Vec<PathBuf>, domain: &str) {
@@ -153,8 +150,7 @@ fn backup_broken_file(path: &Path) -> Result<(), String> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let backup = path.with_extension(format!("cpn-bak-{stamp}"));
-    fs::rename(path, &backup)
-        .map_err(|e| format!("Could not backup {}: {e}", path.display()))?;
+    fs::rename(path, &backup).map_err(|e| format!("Could not backup {}: {e}", path.display()))?;
     Ok(())
 }
 

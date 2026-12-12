@@ -19,7 +19,9 @@ fn legacy_acme_location(location: &str, docroot: &str) -> bool {
     if loc.contains("/Example/html") && loc.contains("acme-challenge") {
         return true;
     }
-    if loc.contains("acme-challenge") && !loc.contains(&doc) && !loc.contains("/var/lib/cpn/acme-webroot")
+    if loc.contains("acme-challenge")
+        && !loc.contains(&doc)
+        && !loc.contains("/var/lib/cpn/acme-webroot")
     {
         return true;
     }
@@ -225,12 +227,13 @@ pub fn heal_site_acme_vhost(site: &SiteRecord) -> Result<String, String> {
         if !backup.is_file() {
             let _ = fs::copy(&path, &backup);
         }
-        fs::write(&path, &body)
-            .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        fs::write(&path, &body).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
         changed_any = changed_any || acme_changed || ssl_changed;
         notes.push(format!(
             "healed {}",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or("vhconf")
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("vhconf")
         ));
     }
     if changed_any {
@@ -289,8 +292,8 @@ pub fn heal_nginx_site_acme_conf(site: &SiteRecord) -> Result<bool, String> {
     if !conf_path.is_file() {
         return Ok(false);
     }
-    let prev = fs::read_to_string(&conf_path)
-        .map_err(|e| format!("Could not read nginx conf: {e}"))?;
+    let prev =
+        fs::read_to_string(&conf_path).map_err(|e| format!("Could not read nginx conf: {e}"))?;
     if prev.contains("/.well-known/acme-challenge/") && prev.contains(&site.docroot) {
         return Ok(false);
     }

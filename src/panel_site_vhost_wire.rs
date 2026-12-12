@@ -150,8 +150,7 @@ fn soft_secure_existing_vhconf(
     let secured = ensure_sensitive_denies_in_vhconf(&patched, docroot);
     let (acme_healed, _) = heal_acme_challenge_contexts(&secured, docroot);
     let children = crate::ols_stability_heal::recommended_lsapi_children_for_site(memory_mb);
-    let (normalized, _) =
-        crate::ols_stability_heal::normalize_vhconf_lsapi(&acme_healed, children);
+    let (normalized, _) = crate::ols_stability_heal::normalize_vhconf_lsapi(&acme_healed, children);
     normalized
 }
 
