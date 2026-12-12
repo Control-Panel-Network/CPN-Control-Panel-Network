@@ -130,6 +130,13 @@ pub fn after_site_created(domain_raw: &str) -> DomainReadyReport {
                 Ok(msg) => report.steps.push(msg),
                 Err(e) => report.warnings.push(format!("certbot: {e}")),
             }
+            if let Ok(site_row) = load_site(&domain) {
+                match crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(&site_row) {
+                    Ok(msg) if msg.contains("healed") => report.steps.push(msg),
+                    Ok(_) => {}
+                    Err(e) => report.warnings.push(format!("ACME vhost heal: {e}")),
+                }
+            }
             match issue_or_renew(&domain) {
                 Ok(msg) => report.steps.push(msg),
                 Err(e) => report.warnings.push(format!(

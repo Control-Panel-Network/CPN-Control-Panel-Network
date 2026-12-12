@@ -4,6 +4,9 @@
 //! /logs/, /.git/, and /cgi-bin/ denies. Custom API/SPA contexts are soft-preserved.
 
 use crate::litespeed_stack::{any_litespeed_installed, restart_litespeed};
+use crate::panel_ops_ssl_acme_vhost::{
+    ensure_docroot_acme_webroot, heal_acme_challenge_contexts, ols_site_acme_challenge_context,
+};
 use crate::panel_site_vhost_secure::{
     ensure_sensitive_denies_in_vhconf, ols_sensitive_denies, ols_sensitive_rewrite_rules,
     patch_vhconf_log_paths, vhconf_should_preserve,
@@ -70,6 +73,7 @@ fn ols_vhconf(
         .unwrap_or_default();
     let denies = ols_sensitive_denies(docroot);
     let rewrite = ols_sensitive_rewrite_rules();
+    let acme = ols_site_acme_challenge_context(docroot);
     format!(
         "# CPN-managed vhconf (site logging outside docroot + public path denies)\n\
          docRoot                   {docroot}/\n\
@@ -115,6 +119,7 @@ fn ols_vhconf(
            add                     lsapi:lsphp php\n\
          }}\n\
          {denies}\
+         {acme}\
          context / {{\n\
            allowBrowse             1\n\
            location                {docroot}/\n\
@@ -128,6 +133,7 @@ fn ols_vhconf(
         mem = mem,
         ext_user = ext_user,
         denies = denies,
+        acme = acme,
         rewrite = rewrite,
     )
 }
@@ -142,8 +148,10 @@ fn soft_secure_existing_vhconf(
 ) -> String {
     let patched = patch_vhconf_log_paths(prev, access_log, error_log);
     let secured = ensure_sensitive_denies_in_vhconf(&patched, docroot);
+    let (acme_healed, _) = heal_acme_challenge_contexts(&secured, docroot);
     let children = crate::ols_stability_heal::recommended_lsapi_children_for_site(memory_mb);
-    let (normalized, _) = crate::ols_stability_heal::normalize_vhconf_lsapi(&secured, children);
+    let (normalized, _) =
+        crate::ols_stability_heal::normalize_vhconf_lsapi(&acme_healed, children);
     normalized
 }
 
@@ -415,7 +423,16 @@ fn ensure_nginx_site_logs(site: &SiteRecord) -> Result<bool, String> {
 /// Ensure log files exist and the active web stack writes access/error logs for this site.
 pub fn ensure_site_vhost_logging(site: &SiteRecord) -> Result<String, String> {
     ensure_site_log_files(site)?;
+    let _ = ensure_docroot_acme_webroot(&site.docroot);
     let mut notes = Vec::new();
+    if let Ok(acme) = crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(site) {
+        if acme.contains("healed") {
+            notes.push(acme);
+        }
+    }
+    if let Ok(true) = crate::panel_ops_ssl_acme_vhost::heal_nginx_site_acme_conf(site) {
+        notes.push("nginx ACME webroot location updated".into());
+    }
     match ensure_ols_site_vhost(site) {
         Ok(true) => notes.push("OpenLiteSpeed/LiteSpeed vhost log paths updated".to_string()),
         Ok(false) => {}
@@ -535,6 +552,7 @@ mod tests {
         );
         assert!(body.contains("CPN-managed vhconf"));
         assert!(body.contains("context /logs/"));
+        assert!(body.contains("context /.well-known/acme-challenge/"));
         assert!(body.contains("allowBrowse             0"));
         assert!(body.contains("/home/example.com/logs/access.log"));
         assert!(body.contains("RewriteRule ^/(logs|cgi-bin"));

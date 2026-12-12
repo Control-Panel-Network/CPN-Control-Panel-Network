@@ -663,6 +663,28 @@ pub fn verify_after_upgrade(
             );
         }
     }
+    match crate::panel_ops_ssl_acme_vhost::heal_all_site_acme_vhosts() {
+        Ok(detail) => {
+            eprintln!("cpn-installer: upgrade verify: {detail}");
+            push(
+                &mut report,
+                "sites.acme_vhost_heal",
+                true,
+                detail.chars().take(500).collect::<String>(),
+                false,
+            );
+        }
+        Err(err) => {
+            eprintln!("cpn-installer: upgrade verify: site ACME vhost heal failed: {err}");
+            push(
+                &mut report,
+                "sites.acme_vhost_heal",
+                false,
+                err.chars().take(500).collect::<String>(),
+                false,
+            );
+        }
+    }
     let ols_stability =
         crate::ols_stability_heal::run_ols_stability_heal_logged("post-upgrade verify");
     let ols_detail = format!(
