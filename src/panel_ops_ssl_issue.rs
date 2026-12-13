@@ -112,6 +112,18 @@ pub(crate) fn http01_names(site: &SiteRecord) -> Vec<String> {
     names
 }
 
+fn acme_error_suggests_dns_retry(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    e.contains("unauthorized")
+        || e.contains("connection")
+        || e.contains("timeout")
+        || e.contains("403")
+        || e.contains("404")
+        || e.contains("challenge")
+        || e.contains("proxy")
+        || e.contains("during a secondary validation")
+}
+
 pub(crate) fn issue_acme_inner(
     site: &SiteRecord,
     server_kind: &str,
@@ -119,17 +131,31 @@ pub(crate) fn issue_acme_inner(
 ) -> Result<String, String> {
     let domain = site.domain.clone();
     let coverage = effective_coverage(&site.ssl);
+    let dns_ready = cloudflare_configured() && cloudflare_dns_plugin_available();
+    let (_, proxied) = crate::panel_ops_ssl_public::cloudflare_hostname_tls(&domain);
+    let _ = crate::panel_ops_certbot_install::ensure_certbot_on_path();
+    let _ = crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(site);
+    let _repair = crate::panel_ops_ssl_le_lineage::heal_broken_renewal_configs(&domain);
     let names = if force_http01 {
         http01_names(site)
     } else {
         names_for_issue(site)
     };
+    let needs_wildcard_dns = !force_http01
+        && (matches!(coverage, SslCoverageMode::Wildcard)
+            || names.iter().any(|n| n.starts_with("*.")));
+    let prefer_dns = needs_wildcard_dns || (proxied && dns_ready);
     let mut args: Vec<String> = vec![
         "certonly".into(),
         "--non-interactive".into(),
         "--agree-tos".into(),
         "--register-unsafely-without-email".into(),
     ];
+    for flag in crate::panel_ops_ssl_le_lineage::certbot_recover_flags(&domain) {
+        if !args.iter().any(|a| a == &flag) {
+            args.push(flag);
+        }
+    }
     if server_kind == "zerossl" {
         let Some(eab) = load_zerossl_eab() else {
             return Err(
@@ -147,19 +173,16 @@ pub(crate) fn issue_acme_inner(
         args.push("--eab-hmac-key".into());
         args.push(eab.hmac_key.trim().to_string());
     }
-    let needs_dns = !force_http01
-        && (matches!(coverage, SslCoverageMode::Wildcard)
-            || names.iter().any(|n| n.starts_with("*.")));
-    let use_dns = if needs_dns {
+    let use_dns = if prefer_dns {
         if !cloudflare_configured() {
             return Err(
-                "Wildcard certificates require DNS-01. Configure a Cloudflare API token under Cloudflare DNS > API Settings, then retry."
+                "DNS-01 requires a Cloudflare API token under Cloudflare DNS > API Settings (wildcard or orange-cloud hostname)."
                     .into(),
             );
         }
         if !cloudflare_dns_plugin_available() {
             return Err(
-                "Wildcard certificates require DNS-01, but certbot-dns-cloudflare is not installed. Install the plugin, or switch coverage to SAN for HTTP-01 webroot."
+                "DNS-01 requires certbot-dns-cloudflare. Install the plugin, or use grey-cloud DNS for HTTP-01 webroot."
                     .into(),
             );
         }
@@ -167,29 +190,58 @@ pub(crate) fn issue_acme_inner(
     } else {
         false
     };
-    if use_dns {
-        let ini = write_cloudflare_ini()?;
-        args.push("--dns-cloudflare".into());
-        args.push("--dns-cloudflare-credentials".into());
-        args.push(ini.display().to_string());
-    } else {
-        if !Path::new(&site.docroot).is_dir() {
+    let base_args = args.clone();
+    let build_args = |auth_dns: bool| -> Result<Vec<String>, String> {
+        let mut out = base_args.clone();
+        if auth_dns {
+            let ini = write_cloudflare_ini()?;
+            out.push("--dns-cloudflare".into());
+            out.push("--dns-cloudflare-credentials".into());
+            out.push(ini.display().to_string());
+        } else if !Path::new(&site.docroot).is_dir() {
             return Err(format!(
                 "Docroot `{}` missing; cannot use webroot. Configure Cloudflare DNS-01 or create the docroot.",
                 site.docroot
             ));
+        } else {
+            out.push("--webroot".into());
+            out.push("-w".into());
+            out.push(site.docroot.clone());
         }
-        args.push("--webroot".into());
-        args.push("-w".into());
-        args.push(site.docroot.clone());
+        for n in &names {
+            out.push("-d".into());
+            out.push(n.clone());
+        }
+        Ok(out)
+    };
+    let run_with_auth = |auth_dns: bool| -> Result<String, String> {
+        let argv = build_args(auth_dns)?;
+        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        run_certbot(&refs)
+    };
+    let mut auth_was_dns = use_dns;
+    let mut certbot_result = run_with_auth(use_dns);
+    if certbot_result.is_err() {
+        let err = certbot_result.as_ref().err().cloned().unwrap_or_default();
+        if err.to_ascii_lowercase().contains("live directory exists") {
+            let _ = crate::panel_ops_ssl_le_lineage::heal_broken_renewal_configs(&domain);
+            certbot_result = run_with_auth(auth_was_dns);
+        }
     }
-    for n in &names {
-        args.push("-d".into());
-        args.push(n.clone());
+    if certbot_result.is_err() && !use_dns && dns_ready {
+        let err = certbot_result.as_ref().err().cloned().unwrap_or_default();
+        if proxied || acme_error_suggests_dns_retry(&err) {
+            let retry = run_with_auth(true);
+            if retry.is_ok() {
+                auth_was_dns = true;
+                certbot_result = retry;
+            }
+        }
     }
-    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    match run_certbot(&arg_refs) {
+    let used_dns = auth_was_dns;
+    match certbot_result {
         Ok(_) => {
+            let _ = crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(site);
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|v| v.as_secs())
@@ -216,7 +268,7 @@ pub(crate) fn issue_acme_inner(
                 owner.ssl.last_error.clear();
                 let _ = persist_ssl_ok(&domain, owner.ssl);
             }
-            let method = if use_dns { "DNS-01" } else { "HTTP-01" };
+            let method = if used_dns { "DNS-01" } else { "HTTP-01" };
             let coverage_label = if force_http01 {
                 "SAN"
             } else {

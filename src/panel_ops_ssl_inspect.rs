@@ -111,12 +111,7 @@ pub fn resolve_cert_path(domain: &str) -> Option<PathBuf> {
 fn push_domain_cert_candidates(out: &mut Vec<PathBuf>, domain: &str) {
     let (custom_full, _) = custom_cert_paths(domain);
     out.push(custom_full);
-    out.push(PathBuf::from(format!(
-        "/etc/letsencrypt/live/{domain}/fullchain.pem"
-    )));
-    out.push(PathBuf::from(format!(
-        "/etc/letsencrypt/live/{domain}/cert.pem"
-    )));
+    crate::panel_ops_ssl_le_lineage::push_letsencrypt_cert_candidates(out, domain);
     out.push(PathBuf::from(format!("/etc/ssl/cpn/{domain}.crt")));
     out.push(PathBuf::from(format!(
         "/etc/ssl/cpn/{domain}/fullchain.pem"

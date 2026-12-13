@@ -39,14 +39,7 @@ pub struct SslStatusRow {
 }
 
 pub fn certbot_available() -> bool {
-    Command::new("certbot")
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    crate::panel_ops_certbot_install::certbot_available()
 }
 
 pub fn cloudflare_dns_plugin_available() -> bool {
@@ -257,9 +250,17 @@ pub fn load_zerossl_eab() -> Option<ZeroSslEab> {
 
 pub(crate) fn run_certbot(args: &[&str]) -> Result<String, String> {
     if !certbot_available() {
+        let _ = crate::panel_ops_certbot_install::ensure_certbot_on_path();
+    }
+    if !certbot_available() {
         return Err("certbot was not found on PATH. Install ACME certbot, then retry.".into());
     }
-    let output = Command::new("certbot")
+    let (bin, prefix) = crate::panel_ops_certbot_install::certbot_command();
+    let mut cmd = Command::new(bin);
+    for p in &prefix {
+        cmd.arg(p);
+    }
+    let output = cmd
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -333,7 +334,12 @@ pub fn renew_auto_providers() -> Result<String, String> {
         return Err("certbot was not found on PATH; cannot renew".into());
     }
     // certbot renew only touches certs it manages; domains on None/Custom are untouched.
-    let output = Command::new("certbot")
+    let (bin, prefix) = crate::panel_ops_certbot_install::certbot_command();
+    let mut cmd = Command::new(bin);
+    for p in &prefix {
+        cmd.arg(p);
+    }
+    let output = cmd
         .args(["renew", "--non-interactive"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

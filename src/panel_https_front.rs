@@ -90,10 +90,9 @@ pub fn resolve_listen_port(override_port: Option<u16>) -> u16 {
 }
 
 pub fn panel_cert_paths(hostname: &str) -> (PathBuf, PathBuf) {
-    let live = PathBuf::from(format!("/etc/letsencrypt/live/{hostname}"));
-    let fullchain = live.join("fullchain.pem");
-    let privkey = live.join("privkey.pem");
-    if fullchain.is_file() && privkey.is_file() {
+    if let Some((fullchain, privkey, _)) =
+        crate::panel_ops_ssl_le_lineage::resolve_letsencrypt_material(hostname)
+    {
         return (fullchain, privkey);
     }
     let custom = PathBuf::from(format!("/var/lib/cpn/ssl/{hostname}"));
