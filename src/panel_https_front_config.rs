@@ -6,6 +6,38 @@ pub const HTTPD_CONF: &str = "/usr/local/lsws/conf/httpd_config.conf";
 pub const NGINX_CONF: &str = "/etc/nginx/conf.d/cpn-panel-https.conf";
 pub const CADDY_SNIPPET: &str = "/etc/caddy/Caddyfile.d/cpn-panel-https.caddy";
 
+/// True when an OLS listener config maps `hostname` onto `vh_name`.
+pub fn conf_maps_host_to_vhost(conf: &str, hostname: &str, vh_name: &str) -> bool {
+    let host = hostname.trim();
+    let vh = vh_name.trim();
+    if host.is_empty() || vh.is_empty() {
+        return false;
+    }
+    let variants = [
+        format!("map {vh} {host}"),
+        format!("  map {vh} {host}"),
+        format!("map                      {vh} {host}"),
+        format!("  map                      {vh} {host}"),
+    ];
+    variants.iter().any(|line| conf.contains(line))
+}
+
+/// True when `httpd_config.conf` maps HTTP(S) for `hostname` onto the given virtual host name.
+pub fn ols_listener_maps_host_to_vhost(hostname: &str, vh_name: &str) -> bool {
+    let Ok(conf) = std::fs::read_to_string(HTTPD_CONF) else {
+        return false;
+    };
+    conf_maps_host_to_vhost(&conf, hostname, vh_name)
+}
+
+/// Certbot HTTP-01 webroot for renewals: panel listener maps use the shared ACME webroot.
+pub fn certbot_webroot_for_site(hostname: &str, site_docroot: &str) -> String {
+    if ols_listener_maps_host_to_vhost(hostname, OLS_VH_NAME) {
+        return ACME_WEBROOT.to_string();
+    }
+    site_docroot.trim_end_matches('/').to_string()
+}
+
 /// Pure OLS vhconf body for panel reverse proxy (+ ACME webroot, optional vhssl).
 pub fn ols_panel_proxy_vhconf(
     listen_port: u16,
@@ -516,6 +548,14 @@ mod tests {
         let out = retarget_panel_hostname_listener_maps(base, "panel.example.com", "CPNPanel");
         assert!(out.contains("map                      CPNPanel panel.example.com"));
         assert!(!out.contains("panel.example.com panel.example.com"));
+    }
+
+    #[test]
+    fn certbot_webroot_uses_acme_store_when_host_maps_to_cpn_panel() {
+        let conf =
+            "listener Default {\n  address *:80\n  map                      CPNPanel lab-panel.example.com\n}\n";
+        assert!(conf_maps_host_to_vhost(conf, "lab-panel.example.com", OLS_VH_NAME));
+        assert!(!conf_maps_host_to_vhost(conf, "other.example.com", OLS_VH_NAME));
     }
 
     #[test]

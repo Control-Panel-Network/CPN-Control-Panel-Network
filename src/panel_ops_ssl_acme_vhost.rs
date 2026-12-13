@@ -1,6 +1,7 @@
 //! OLS/nginx ACME HTTP-01 context heal and vhssl cert path alignment for sites.
 
 use crate::litespeed_stack::{any_litespeed_installed, restart_litespeed};
+use crate::panel_https_front_config::certbot_webroot_for_site;
 use crate::panel_ops_ssl_le_lineage::resolve_letsencrypt_material;
 use crate::panel_site_vhost_wire::safe_vhost_name;
 use crate::sites::{SiteRecord, list_sites};
@@ -266,8 +267,9 @@ pub fn heal_site_acme_vhost(site: &SiteRecord) -> Result<String, String> {
             let _ = restart_litespeed();
         }
     }
+    let renewal_webroot = certbot_webroot_for_site(&site.domain, &site.docroot);
     for renewal_note in
-        crate::panel_ops_ssl_le_lineage::heal_legacy_renewal_webroots(&site.domain, &site.docroot)
+        crate::panel_ops_ssl_le_lineage::heal_legacy_renewal_webroots(&site.domain, &renewal_webroot)
     {
         notes.push(renewal_note);
     }
