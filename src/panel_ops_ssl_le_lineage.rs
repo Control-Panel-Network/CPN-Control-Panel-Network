@@ -176,15 +176,15 @@ fn rewrite_legacy_renewal_webroot_body(body: &str, docroot: &str) -> Option<Stri
         if in_map {
             if trimmed.is_empty() || trimmed.starts_with('[') {
                 in_map = false;
-            } else if let Some((name, _)) = trimmed.split_once('=') {
-                if !name.trim().is_empty() {
-                    out.push_str(name.trim());
-                    out.push_str(" = ");
-                    out.push_str(doc);
-                    out.push('\n');
-                    changed = true;
-                    continue;
-                }
+            } else if let Some((name, _)) = trimmed.split_once('=')
+                && !name.trim().is_empty()
+            {
+                out.push_str(name.trim());
+                out.push_str(" = ");
+                out.push_str(doc);
+                out.push('\n');
+                changed = true;
+                continue;
             }
         }
         if trimmed.starts_with("webroot_path") {
