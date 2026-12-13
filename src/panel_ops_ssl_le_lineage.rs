@@ -293,8 +293,8 @@ mod tests {
     #[test]
     fn rewrite_legacy_renewal_webroot_body_rewrites_example_html() {
         let body = "authenticator = webroot\nwebroot_path = /usr/local/lsws/Example/html,\n[[webroot_map]]\nlab.example.com = /usr/local/lsws/Example/html\n";
-        let out = rewrite_legacy_renewal_webroot_body(body, "/home/lab/public_html")
-            .expect("rewritten");
+        let out =
+            rewrite_legacy_renewal_webroot_body(body, "/home/lab/public_html").expect("rewritten");
         assert!(out.contains("webroot_path = /home/lab/public_html,"));
         assert!(out.contains("lab.example.com = /home/lab/public_html"));
         assert!(!out.contains("Example/html"));
