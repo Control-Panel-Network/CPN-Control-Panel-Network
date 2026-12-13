@@ -266,6 +266,12 @@ pub fn heal_site_acme_vhost(site: &SiteRecord) -> Result<String, String> {
             let _ = restart_litespeed();
         }
     }
+    for renewal_note in
+        crate::panel_ops_ssl_le_lineage::heal_legacy_renewal_webroots(&site.domain, &site.docroot)
+    {
+        notes.push(renewal_note);
+        changed_any = true;
+    }
     if notes.is_empty() {
         Ok("ACME vhost already correct".into())
     } else {
