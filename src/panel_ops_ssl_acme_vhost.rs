@@ -268,9 +268,10 @@ pub fn heal_site_acme_vhost(site: &SiteRecord) -> Result<String, String> {
         }
     }
     let renewal_webroot = certbot_webroot_for_site(&site.domain, &site.docroot);
-    for renewal_note in
-        crate::panel_ops_ssl_le_lineage::heal_legacy_renewal_webroots(&site.domain, &renewal_webroot)
-    {
+    for renewal_note in crate::panel_ops_ssl_le_lineage::heal_legacy_renewal_webroots(
+        &site.domain,
+        &renewal_webroot,
+    ) {
         notes.push(renewal_note);
     }
     if notes.is_empty() {

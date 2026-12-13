@@ -552,10 +552,17 @@ mod tests {
 
     #[test]
     fn certbot_webroot_uses_acme_store_when_host_maps_to_cpn_panel() {
-        let conf =
-            "listener Default {\n  address *:80\n  map                      CPNPanel lab-panel.example.com\n}\n";
-        assert!(conf_maps_host_to_vhost(conf, "lab-panel.example.com", OLS_VH_NAME));
-        assert!(!conf_maps_host_to_vhost(conf, "other.example.com", OLS_VH_NAME));
+        let conf = "listener Default {\n  address *:80\n  map                      CPNPanel lab-panel.example.com\n}\n";
+        assert!(conf_maps_host_to_vhost(
+            conf,
+            "lab-panel.example.com",
+            OLS_VH_NAME
+        ));
+        assert!(!conf_maps_host_to_vhost(
+            conf,
+            "other.example.com",
+            OLS_VH_NAME
+        ));
     }
 
     #[test]
