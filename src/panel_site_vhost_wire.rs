@@ -424,10 +424,10 @@ pub fn ensure_site_vhost_logging(site: &SiteRecord) -> Result<String, String> {
     ensure_site_log_files(site)?;
     let _ = ensure_docroot_acme_webroot(&site.docroot);
     let mut notes = Vec::new();
-    if let Ok(acme) = crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(site) {
-        if acme.contains("healed") {
-            notes.push(acme);
-        }
+    if let Ok(acme) = crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(site)
+        && acme.contains("healed")
+    {
+        notes.push(acme);
     }
     if let Ok(true) = crate::panel_ops_ssl_acme_vhost::heal_nginx_site_acme_conf(site) {
         notes.push("nginx ACME webroot location updated".into());

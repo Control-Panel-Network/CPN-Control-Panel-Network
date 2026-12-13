@@ -82,14 +82,14 @@ pub fn list_le_lineage_candidates(primary: &str) -> Vec<LeLineage> {
     let primary = primary.trim().to_ascii_lowercase();
     let live_root = Path::new(LE_LIVE);
     let mut names: Vec<String> = Vec::new();
-    if live_root.is_dir() {
-        if let Ok(entries) = fs::read_dir(live_root) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let lower = name.to_ascii_lowercase();
-                if lower == primary || lower.starts_with(&format!("{primary}-")) {
-                    names.push(name);
-                }
+    if live_root.is_dir()
+        && let Ok(entries) = fs::read_dir(live_root)
+    {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let lower = name.to_ascii_lowercase();
+            if lower == primary || lower.starts_with(&format!("{primary}-")) {
+                names.push(name);
             }
         }
     }
@@ -112,12 +112,11 @@ fn lineage_score(l: &LeLineage) -> u64 {
     if l.live_layout_ok {
         score += 100;
     }
-    if let Ok(meta) = fs::metadata(&l.fullchain) {
-        if let Ok(modified) = meta.modified() {
-            if let Ok(dur) = modified.duration_since(SystemTime::UNIX_EPOCH) {
-                score += dur.as_secs() / 86400;
-            }
-        }
+    if let Ok(meta) = fs::metadata(&l.fullchain)
+        && let Ok(modified) = meta.modified()
+        && let Ok(dur) = modified.duration_since(SystemTime::UNIX_EPOCH)
+    {
+        score += dur.as_secs() / 86400;
     }
     score
 }
@@ -125,7 +124,7 @@ fn lineage_score(l: &LeLineage) -> u64 {
 /// Best matching live cert paths for OLS vhssl and inspection.
 pub fn resolve_letsencrypt_material(primary: &str) -> Option<(PathBuf, PathBuf, String)> {
     let mut candidates = list_le_lineage_candidates(primary);
-    candidates.sort_by(|a, b| lineage_score(b).cmp(&lineage_score(a)));
+    candidates.sort_by_key(|a| std::cmp::Reverse(lineage_score(a)));
     candidates
         .into_iter()
         .next()
