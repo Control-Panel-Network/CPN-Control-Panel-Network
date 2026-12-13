@@ -60,6 +60,21 @@ pub fn ensure_docroot_acme_webroot(docroot: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn context_marker_matches(conf: &str, start: usize, uri: &str) -> bool {
+    let marker = format!("context {uri}");
+    if !conf[start..].starts_with(&marker) {
+        return false;
+    }
+    let after = start + marker.len();
+    if after >= conf.len() {
+        return true;
+    }
+    matches!(
+        conf.as_bytes()[after],
+        b' ' | b'{' | b'\n' | b'\r' | b'\t'
+    )
+}
+
 fn find_context_block(conf: &str, uri: &str) -> Option<std::ops::Range<usize>> {
     let marker = format!("context {uri}");
     let mut search_from = 0usize;
@@ -67,6 +82,10 @@ fn find_context_block(conf: &str, uri: &str) -> Option<std::ops::Range<usize>> {
         let start = search_from + rel;
         let line_start = conf[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
         if conf[line_start..start].chars().any(|c| !c.is_whitespace()) {
+            search_from = start + marker.len();
+            continue;
+        }
+        if !context_marker_matches(conf, start, uri) {
             search_from = start + marker.len();
             continue;
         }
@@ -116,8 +135,13 @@ fn context_location(conf: &str, uri: &str) -> Option<String> {
 pub fn heal_acme_challenge_contexts(conf: &str, docroot: &str) -> (String, bool) {
     let wanted = ols_site_acme_challenge_context(docroot);
     let uri = "/.well-known/acme-challenge/";
+    let legacy_uri = "/.well-known/acme-challenge";
     let mut out = conf.to_string();
     let mut changed = false;
+    while let Some(range) = find_context_block(&out, legacy_uri) {
+        out.replace_range(range, "");
+        changed = true;
+    }
     if let Some(range) = find_context_block(&out, uri) {
         let existing = &out[range.clone()];
         let loc = context_location(existing, uri).unwrap_or_default();
@@ -348,6 +372,25 @@ context / {
         assert!(changed);
         assert!(out.contains("/home/ex/public_html/.well-known/acme-challenge/"));
         assert!(!out.contains("Example/html"));
+    }
+
+    #[test]
+    fn heal_strips_legacy_no_trailing_slash_acme_context() {
+        let conf = r#"docRoot /home/ex/public_html/
+context /.well-known/acme-challenge {
+  location                /usr/local/lsws/Example/html/.well-known/acme-challenge
+  allowBrowse             1
+}
+context /.well-known/acme-challenge/ {
+  location                /home/ex/public_html/.well-known/acme-challenge/
+  allowBrowse             1
+}
+"#;
+        let (out, changed) = heal_acme_challenge_contexts(conf, "/home/ex/public_html");
+        assert!(changed);
+        assert!(!out.contains("Example/html"));
+        assert!(!out.contains("context /.well-known/acme-challenge {"));
+        assert!(out.contains("/home/ex/public_html/.well-known/acme-challenge/"));
     }
 
     #[test]
