@@ -104,6 +104,13 @@ pub fn after_site_created(domain_raw: &str) -> DomainReadyReport {
                 return report;
             }
         };
+        if let Ok(site_row) = load_site(&domain) {
+            match crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(&site_row) {
+                Ok(msg) if msg.contains("healed") => report.steps.push(msg),
+                Ok(_) => {}
+                Err(e) => report.warnings.push(format!("ACME vhost heal: {e}")),
+            }
+        }
         if site.ssl.provider.supports_auto_issue() {
             if matches!(site.ssl.coverage_mode, SslCoverageMode::Wildcard)
                 && !cloudflare_configured()
@@ -129,13 +136,6 @@ pub fn after_site_created(domain_raw: &str) -> DomainReadyReport {
             match ensure_certbot_on_path() {
                 Ok(msg) => report.steps.push(msg),
                 Err(e) => report.warnings.push(format!("certbot: {e}")),
-            }
-            if let Ok(site_row) = load_site(&domain) {
-                match crate::panel_ops_ssl_acme_vhost::heal_site_acme_vhost(&site_row) {
-                    Ok(msg) if msg.contains("healed") => report.steps.push(msg),
-                    Ok(_) => {}
-                    Err(e) => report.warnings.push(format!("ACME vhost heal: {e}")),
-                }
             }
             match issue_or_renew(&domain) {
                 Ok(msg) => report.steps.push(msg),
