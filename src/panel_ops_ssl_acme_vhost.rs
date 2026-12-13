@@ -69,10 +69,7 @@ fn context_marker_matches(conf: &str, start: usize, uri: &str) -> bool {
     if after >= conf.len() {
         return true;
     }
-    matches!(
-        conf.as_bytes()[after],
-        b' ' | b'{' | b'\n' | b'\r' | b'\t'
-    )
+    matches!(conf.as_bytes()[after], b' ' | b'{' | b'\n' | b'\r' | b'\t')
 }
 
 fn find_context_block(conf: &str, uri: &str) -> Option<std::ops::Range<usize>> {
