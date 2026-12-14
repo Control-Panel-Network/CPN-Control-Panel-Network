@@ -153,6 +153,90 @@ fn backup_broken_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn renewal_conf_uses_legacy_example_webroot(body: &str) -> bool {
+    body.contains("/usr/local/lsws/Example/html") || body.contains("/Example/html")
+}
+
+fn rewrite_legacy_renewal_webroot_body(body: &str, docroot: &str) -> Option<String> {
+    if !renewal_conf_uses_legacy_example_webroot(body) {
+        return None;
+    }
+    let doc = docroot.trim_end_matches('/');
+    let mut out = String::new();
+    let mut in_map = false;
+    let mut changed = false;
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed == "[[webroot_map]]" {
+            in_map = true;
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        if in_map {
+            if trimmed.is_empty() || trimmed.starts_with('[') {
+                in_map = false;
+            } else if let Some((name, _)) = trimmed.split_once('=')
+                && !name.trim().is_empty()
+            {
+                out.push_str(name.trim());
+                out.push_str(" = ");
+                out.push_str(doc);
+                out.push('\n');
+                changed = true;
+                continue;
+            }
+        }
+        if trimmed.starts_with("webroot_path") {
+            out.push_str(&format!("webroot_path = {doc},"));
+            out.push('\n');
+            changed = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !changed {
+        return None;
+    }
+    Some(out)
+}
+
+/// Point certbot renewal webroot_path / [[webroot_map]] at the site docroot when still on Example/html.
+pub fn heal_legacy_renewal_webroots(primary: &str, docroot: &str) -> Vec<String> {
+    let mut notes = Vec::new();
+    for lineage in list_le_lineage_candidates(primary) {
+        let path = &lineage.renewal_conf;
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(prev) = fs::read_to_string(path) else {
+            continue;
+        };
+        let Some(out) = rewrite_legacy_renewal_webroot_body(&prev, docroot) else {
+            continue;
+        };
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let backup = path.with_extension(format!("cpn-webroot-heal-{stamp}"));
+        let _ = fs::copy(path, &backup);
+        if let Err(err) = fs::write(path, &out) {
+            notes.push(format!(
+                "renewal webroot heal failed for `{}`: {err}",
+                lineage.name
+            ));
+            continue;
+        }
+        notes.push(format!(
+            "renewal webroot healed for lineage `{}`",
+            lineage.name
+        ));
+    }
+    notes
+}
+
 /// Quarantine zero-byte / corrupt renewal confs so certbot can re-create them.
 pub fn heal_broken_renewal_configs(primary: &str) -> Vec<String> {
     let mut notes = Vec::new();
@@ -205,6 +289,16 @@ pub fn certbot_recover_flags(primary: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn rewrite_legacy_renewal_webroot_body_rewrites_example_html() {
+        let body = "authenticator = webroot\nwebroot_path = /usr/local/lsws/Example/html,\n[[webroot_map]]\nlab.example.com = /usr/local/lsws/Example/html\n";
+        let out =
+            rewrite_legacy_renewal_webroot_body(body, "/home/lab/public_html").expect("rewritten");
+        assert!(out.contains("webroot_path = /home/lab/public_html,"));
+        assert!(out.contains("lab.example.com = /home/lab/public_html"));
+        assert!(!out.contains("Example/html"));
+    }
 
     #[test]
     fn renewal_health_detects_tiny_files() {
