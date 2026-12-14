@@ -14,19 +14,19 @@
     "auth-selftest": "node scripts/auth-selftest.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.90.0",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
-    "eslint-config-next": "16.5.0",
-    "@typescript-eslint/parser": "^8.74.0",
+    "eslint-config-next": "16.5.1",
+    "@typescript-eslint/parser": "^8.75.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   },
