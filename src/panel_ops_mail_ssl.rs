@@ -113,6 +113,11 @@ pub fn resolve_mail_ssl_hostname() -> Option<String> {
 }
 
 fn le_live_paths(hostname: &str) -> (PathBuf, PathBuf) {
+    if let Some((full, key, _)) =
+        crate::panel_ops_ssl_le_lineage::resolve_letsencrypt_material(hostname)
+    {
+        return (full, key);
+    }
     let base = PathBuf::from(format!("/etc/letsencrypt/live/{hostname}"));
     (base.join("fullchain.pem"), base.join("privkey.pem"))
 }
