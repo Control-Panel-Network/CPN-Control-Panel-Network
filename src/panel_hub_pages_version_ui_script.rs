@@ -106,9 +106,18 @@ pub fn version_page_ui_script() -> &'static str {
       return;
     }
     saveVersionCache(info);
+    // Populate release cache before version/commit link painting.
+    releaseCache = info.releases || [];
+    var repo = githubRepoFromInfo(info);
     paintIdentityRows(info);
-    if (runningEl && info.running_version) runningEl.textContent = info.running_version;
-    if (installedEl && info.installed_version) installedEl.textContent = info.installed_version;
+    if (runningEl && info.running_version) {
+      var runTag = (releaseRowForVersion(info.running_version) || {}).tag_name || "";
+      setVersionLink(runningEl, info.running_version, repo, runTag);
+    }
+    if (installedEl && info.installed_version) {
+      var instTag = (releaseRowForVersion(info.installed_version) || {}).tag_name || "";
+      setVersionLink(installedEl, info.installed_version, repo, instTag);
+    }
     var hasReleaseOrTip = !!(info.latest_version || info.latest_tag || info.stable_tip_sha
       || (info.releases && info.releases.length));
     if (hasReleaseOrTip || info.installed_package_color) {
@@ -136,11 +145,13 @@ pub fn version_page_ui_script() -> &'static str {
     var latestLabel = info.latest_version || norm(info.latest_tag) || "-";
     var latestTag = info.latest_tag ? String(info.latest_tag) : "";
     if (latestEl) {
+      var latestDisplay = latestLabel;
       if (latestTag && norm(latestTag) !== norm(latestLabel) && latestLabel !== "-") {
-        latestEl.textContent = latestLabel + " (" + latestTag + ")";
-      } else {
-        latestEl.textContent = latestLabel !== "-" ? latestLabel : (latestTag || "-");
+        latestDisplay = latestLabel + " (" + latestTag + ")";
+      } else if (latestLabel === "-") {
+        latestDisplay = latestTag || "-";
       }
+      setVersionLink(latestEl, latestDisplay, repo, latestTag);
     }
     var tipShort = info.stable_tip_short || (info.stable_tip_sha
       ? String(info.stable_tip_sha).substring(0, 7) : "");
@@ -152,7 +163,16 @@ pub fn version_page_ui_script() -> &'static str {
         + (tipShort ? (" @ " + tipShort) : "");
     }
     var stableTipEl = document.getElementById("cpn-version-stable-tip");
-    if (stableTipEl) stableTipEl.textContent = tipLine;
+    if (stableTipEl) {
+      var tipSha = info.stable_tip_sha || tipShort;
+      var tipHref = tipShort && tipLine ? commitHref(repo, tipSha) : "";
+      if (tipHref) {
+        stableTipEl.innerHTML = "Latest commits: " + esc(branchName) + " @ "
+          + ghLinkHtml(tipHref, tipShort, "Open tip commit on GitHub");
+      } else {
+        stableTipEl.textContent = tipLine;
+      }
+    }
     if (sourceTipEl) {
       var srcBits = [];
       if (info.using_fork) srcBits.push("fork");
@@ -257,6 +277,9 @@ mod tests {
         assert!(js.contains("\"Latest commits: \" + branchName"));
         assert!(js.contains("branchName + \" commits are ahead of this build.\""));
         assert!(js.contains("\"branch \" + branchName"));
+        assert!(js.contains("setVersionLink(latestEl"));
+        assert!(js.contains("githubRepoFromInfo(info)"));
+        assert!(js.contains("commitHref(repo, tipSha)"));
         assert!(!js.contains("Stable commits:"));
         assert!(!js.contains('\u{2014}'));
         assert!(!js.contains('\u{2013}'));
