@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn instance_secret_is_not_debugged() {
-        let secret: [u8; INSTANCE_KEY_BYTES] = rand::rng().random();
+        let secret: [u8; 32] = rand::rng().random();
         let identity = ThemeInstanceIdentity {
             instance_id: "a".repeat(64),
             secret,
