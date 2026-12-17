@@ -217,6 +217,12 @@ pub fn version_management_page(can_manage: bool) -> String {
 .version-kv strong[data-update-state="stale"] {{ color:#f87171; }}
 .version-kv .kv-value[data-update-state="current"],
 .version-kv strong[data-update-state="current"] {{ color:#4ade80; }}
+.version-kv a.cpn-gh-link {{
+  color:inherit; font-weight:inherit; text-decoration:underline;
+  text-underline-offset:2px; text-decoration-thickness:1px;
+}}
+.version-kv a.cpn-gh-link:hover {{ filter:brightness(1.1); }}
+.version-kv .kv-meta a.cpn-gh-link {{ font-weight:600; }}
 .version-kv .kv-hint {{ color:var(--muted,#98a2b3); font-size:13px; line-height:1.45; }}
 .cpn-ssh-log {{
   margin-top:14px; max-width:640px;
@@ -441,6 +447,7 @@ mod tests {
         assert!(html.contains(">Refresh<"));
         assert!(html.contains("version-card-toolbar"));
         assert!(html.contains("can lag after a hot-deploy"));
+        assert!(html.contains("a.cpn-gh-link"));
         assert!(html.contains("li[hidden]"));
         assert!(html.contains("cpn-version-log-pre"));
         assert!(html.contains("Installer log"));

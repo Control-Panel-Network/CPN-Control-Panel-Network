@@ -208,22 +208,99 @@ pub fn version_page_script(can_manage: bool) -> String {
     return "Commit " + String(sha).substring(0, 7)
       + (source ? (" (" + source + ")") : "");
   }}
+  var OFFICIAL_GH_REPO = "Control-Panel-Network/CPN-Control-Panel-Network";
+  function isSafeGithubRepo(repo) {{
+    return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repo || ""));
+  }}
+  function isHexSha(sha) {{
+    var s = String(sha || "").trim();
+    return s.length >= 7 && s.length <= 40 && /^[0-9a-fA-F]+$/.test(s);
+  }}
+  function isSafeReleaseTag(tag) {{
+    var t = String(tag || "").trim();
+    return t.length > 0 && t.length <= 100 && /^[A-Za-z0-9._+-]+$/.test(t);
+  }}
+  function githubRepoFromInfo(info) {{
+    var repo = info && info.repo ? String(info.repo).trim() : "";
+    if (isSafeGithubRepo(repo)) return repo;
+    return OFFICIAL_GH_REPO;
+  }}
+  function ghLinkHtml(href, label, title) {{
+    return '<a class="cpn-gh-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer"'
+      + (title ? (' title="' + esc(title) + '"') : "") + ">" + esc(label) + "</a>";
+  }}
+  function releaseTagForUrl(versionOrTag, preferredTag) {{
+    var tag = String(preferredTag || "").trim();
+    if (!tag) {{
+      tag = String(versionOrTag || "").trim().split(/[\s(]/)[0] || "";
+    }}
+    if (!tag || tag === "-") return "";
+    if (!/^v/i.test(tag)) tag = "v" + norm(tag);
+    return isSafeReleaseTag(tag) ? tag : "";
+  }}
+  function releaseHref(repo, versionOrTag, preferredTag) {{
+    var row = releaseRowForVersion(versionOrTag)
+      || (preferredTag ? releaseRowForVersion(preferredTag) : null);
+    if (row && row.html_url && /^https:\/\/github\.com\//i.test(String(row.html_url))) {{
+      return String(row.html_url);
+    }}
+    if (row && row.tag_name) preferredTag = row.tag_name;
+    var tag = releaseTagForUrl(versionOrTag, preferredTag);
+    if (!isSafeGithubRepo(repo) || !tag) return "";
+    return "https://github.com/" + repo + "/releases/tag/" + tag;
+  }}
+  function commitHref(repo, sha) {{
+    if (!isSafeGithubRepo(repo) || !isHexSha(sha)) return "";
+    return "https://github.com/" + repo + "/commit/" + String(sha).trim().toLowerCase();
+  }}
+  function setVersionLink(el, display, repo, preferredTag) {{
+    if (!el) return;
+    var label = String(display == null ? "" : display).trim();
+    if (!label || label === "-" || label === "Loading...") {{
+      el.textContent = label || "-";
+      return;
+    }}
+    var href = releaseHref(repo, label, preferredTag);
+    if (!href) {{
+      el.textContent = label;
+      return;
+    }}
+    el.innerHTML = ghLinkHtml(href, label, "Open release notes on GitHub");
+  }}
+  function setCommitMeta(el, sha, source, repo) {{
+    if (!el) return;
+    if (!sha) {{
+      el.textContent = "";
+      return;
+    }}
+    var short = String(sha).substring(0, 7);
+    var suffix = source ? (" (" + source + ")") : "";
+    var href = commitHref(repo, sha);
+    if (!href) {{
+      el.textContent = "Commit " + short + suffix;
+      return;
+    }}
+    el.innerHTML = "Commit " + ghLinkHtml(href, short, "Open commit on GitHub") + esc(suffix);
+  }}
   function paintIdentityRows(info) {{
     var runVer = (info && info.running_version) || (runningEl && runningEl.textContent) || "";
     var instVer = (info && info.installed_version) || (installedEl && installedEl.textContent) || "";
     var match = !!runVer && !!instVer && norm(runVer) === norm(instVer);
     var currentEl = document.getElementById("cpn-version-current");
     var divergeEl = document.getElementById("cpn-version-diverge");
+    var repo = githubRepoFromInfo(info);
+    var runTag = (releaseRowForVersion(runVer) || {{}}).tag_name || "";
+    var instTag = (releaseRowForVersion(instVer) || {{}}).tag_name || "";
     setRowVisible("cpn-version-row-current", match);
     setRowVisible("cpn-version-row-running", !match);
     setRowVisible("cpn-version-row-installed", !match);
     if (match) {{
-      if (currentEl) currentEl.textContent = runVer;
+      setVersionLink(currentEl, runVer, repo, runTag || instTag);
       setRowVisible("cpn-version-row-diverge", false);
       if (divergeEl) divergeEl.textContent = "";
     }} else {{
-      if (runningEl && runVer) runningEl.textContent = runVer;
-      if (installedEl && instVer) installedEl.textContent = instVer;
+      if (runningEl && runVer) setVersionLink(runningEl, runVer, repo, runTag);
+      if (installedEl && instVer) setVersionLink(installedEl, instVer, repo, instTag);
       var note = "";
       if (runVer && instVer && cmp(runVer, instVer) > 0) {{
         note = "Running binary is ahead of packaged RPM/DEB. Upgrade the package to match the running binary.";
@@ -247,6 +324,7 @@ pub fn version_page_script(can_manage: bool) -> String {
     var currentShaEl = document.getElementById("cpn-version-current-sha");
     var runningShaEl = document.getElementById("cpn-version-running-sha");
     var latestDateEl = document.getElementById("cpn-version-latest-date");
+    var repo = githubRepoFromInfo(info);
     var runningRow = releaseRowForVersion(info && info.running_version);
     var installedRow = releaseRowForVersion(info && info.installed_version);
     var latestKey = info && (info.latest_version || info.latest_tag);
@@ -257,14 +335,13 @@ pub fn version_page_script(can_manage: bool) -> String {
       ? ("Released " + formatPublishedAt(installedRow.published_at)) : "";
     var when = formatInstalledAt(info && info.installed_at_unix);
     var installedAtText = when ? ("Installed " + when) : "";
-    var shaText = shortSha(info && info.running_sha, info && info.running_sha_source);
     if (runningDateEl) runningDateEl.textContent = runDate;
     if (installedDateEl) installedDateEl.textContent = instDate;
     if (installedAtEl) installedAtEl.textContent = installedAtText;
-    if (runningShaEl) runningShaEl.textContent = shaText;
+    setCommitMeta(runningShaEl, info && info.running_sha, info && info.running_sha_source, repo);
     if (currentDateEl) currentDateEl.textContent = runDate || instDate;
     if (currentAtEl) currentAtEl.textContent = installedAtText;
-    if (currentShaEl) currentShaEl.textContent = shaText;
+    setCommitMeta(currentShaEl, info && info.running_sha, info && info.running_sha_source, repo);
     var latestDate = latestRow && latestRow.published_at
       ? ("Released " + formatPublishedAt(latestRow.published_at)) : "";
     if (latestDateEl) latestDateEl.textContent = latestDate;
@@ -504,6 +581,15 @@ mod tests {
         assert!(js.contains("function paintInstallerLog(text, forceOpen, st)"));
         assert!(js.contains("copyInstallerLog"));
         assert!(js.contains("LOG_STAMP_RE"));
+        assert!(js.contains("function setVersionLink"));
+        assert!(js.contains("function setCommitMeta"));
+        assert!(js.contains("function commitHref"));
+        assert!(js.contains("function releaseHref"));
+        assert!(js.contains("cpn-gh-link"));
+        assert!(js.contains("/releases/tag/"));
+        assert!(js.contains("/commit/"));
+        assert!(js.contains("rel=\"noopener noreferrer\""));
+        assert!(js.contains("Control-Panel-Network/CPN-Control-Panel-Network"));
         assert!(!js.contains('\u{2014}'));
         assert!(!js.contains('\u{2013}'));
     }
