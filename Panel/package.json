@@ -28,7 +28,7 @@
     "eslint-config-next": "16.5.1",
     "@typescript-eslint/parser": "^8.75.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "overrides": {
     "eslint": {
