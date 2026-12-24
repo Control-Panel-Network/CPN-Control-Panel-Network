@@ -225,12 +225,8 @@ fn upsert_dovecot_ssl_lines(path: &Path, cert_s: &str, key_s: &str) -> Result<()
     if is_main && !has_top_level {
         return Ok(());
     }
-    let body = crate::panel_ops_mail_ssl_sni::rewrite_dovecot_default_ssl(
-        &raw,
-        cert_s,
-        key_s,
-        !is_main,
-    );
+    let body =
+        crate::panel_ops_mail_ssl_sni::rewrite_dovecot_default_ssl(&raw, cert_s, key_s, !is_main);
     fs::write(path, body).map_err(|e| format!("Cannot update {}: {e}", path.display()))
 }
 
@@ -257,9 +253,8 @@ fn upsert_dovecot_sni(hostname: &str, cert_s: &str, key_s: &str) -> Result<(), S
         if path.is_file() {
             body = fs::read_to_string(path).unwrap_or(body);
         }
-        let next = crate::panel_ops_mail_ssl_sni::upsert_local_name_block(
-            &body, hostname, cert_s, key_s,
-        );
+        let next =
+            crate::panel_ops_mail_ssl_sni::upsert_local_name_block(&body, hostname, cert_s, key_s);
         return fs::write(path, next).map_err(|e| format!("Cannot write Dovecot SNI conf: {e}"));
     }
     let path = Path::new("/etc/dovecot/dovecot.conf");

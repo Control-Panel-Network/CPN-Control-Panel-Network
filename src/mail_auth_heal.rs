@@ -39,9 +39,7 @@ pub fn reconcile_passdb_fail_soft() -> String {
 fn safe_ident(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn missing_rows_sql(legacy_db: &str) -> String {
