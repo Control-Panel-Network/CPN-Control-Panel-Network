@@ -139,6 +139,7 @@ pub mod motd;
 pub mod mr_agent_install;
 pub mod mr_agent_policy;
 pub mod mr_agent_stats;
+pub mod ols_socket_path;
 pub mod ols_stability_heal;
 pub mod os_support;
 pub mod package_bandwidth;
