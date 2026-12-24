@@ -104,6 +104,16 @@ async fn resolve_target_release(
 async fn finish_already_up_to_date(state: Arc<AppState>, installed: &str) -> Result<(), String> {
     let message = format!("Already up to date ({installed})");
     state.log(message.clone(), "info");
+    state
+        .progress(
+            "installing",
+            88,
+            "Refreshing CPN-managed stack packages (MariaDB/OLS/PHP when present)",
+        )
+        .await;
+    for note in crate::upgrade_stack::refresh_managed_stack() {
+        state.log(note, "info");
+    }
     state.progress("completed", 100, message.clone()).await;
     let mut status = state.status.write().unwrap_or_else(|e| e.into_inner());
     status.phase = "completed";
@@ -538,6 +548,17 @@ mod tests {
                 .any(|p| p.contains("panel-bootstrap"))
         );
         assert!(!plan.overwrite_paths.is_empty());
+    }
+
+    #[test]
+    fn already_up_to_date_refreshes_managed_stack() {
+        let src = include_str!("upgrade.rs");
+        let start = src
+            .find("async fn finish_already_up_to_date")
+            .expect("finish_already_up_to_date");
+        let body = &src[start..start + 900];
+        assert!(body.contains("refresh_managed_stack()"));
+        assert!(src.contains("MaintenanceAction::Repair"));
     }
 
     #[test]

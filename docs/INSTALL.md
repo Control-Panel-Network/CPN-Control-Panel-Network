@@ -205,8 +205,10 @@ sudo install -m 600 /dev/stdin /var/lib/cpn/secrets/github-token <<<'ghp_...'
 **May refresh (already installed only; never drops databases):**
 
 - CPN core package (`cpn-installer` / `cpn`) to the selected release
-- MariaDB server packages via `dnf upgrade` / `apt-get --only-upgrade`, then restart if active
-- OpenLiteSpeed and PHP/php-fpm packages when already present, then restart active units
+- MariaDB server packages via `dnf upgrade --refresh` / `apt-get --only-upgrade`, then restart if active
+- OpenLiteSpeed, LiteSpeed `lsphp*`, Remi/system PHP, and Remi parallel Apache PHP packages when already present, then restart active units
+- Already-up-to-date Upgrade, tip-upgrade, repair, and Automatic updates also refresh those stack packages even when no newer CPN release exists
+- On OpenLiteSpeed 1.9.5+, CPN PHP sockets use `/usr/local/lsws/extapp-sock/`; upgrade/heal rewrites leftover `uds://tmp/lshttpd/` address lines
 
 ### PHP version at install
 
