@@ -2,17 +2,29 @@
 
 use crate::apps_pkg::{
     enable_now, install_packages_dnf_or_apt, package_manager, rpm_or_dpkg_all_installed,
+    rpm_or_dpkg_installed,
 };
 use crate::install_mail_backend::apply_local_mail_configuration;
 use crate::service_detect::{port_open, systemd_unit_active, systemd_unit_file_exists};
+use std::path::Path;
 
 const DNF_MAIL_PKGS: &[&str] = &["postfix", "dovecot"];
 const APT_MAIL_PKGS: &[&str] = &["postfix", "dovecot-core", "dovecot-imapd"];
 
+fn dnf_mail_stack_present() -> bool {
+    let mta = rpm_or_dpkg_installed(&["postfix", "postfix3"])
+        || crate::mail_postfix_detect::postfix_mta_present()
+        || Path::new("/usr/sbin/postfix").is_file();
+    let dovecot = rpm_or_dpkg_installed(&["dovecot", "dovecot23", "dovecot24"])
+        || Path::new("/usr/sbin/dovecot").is_file();
+    mta && dovecot
+}
+
 /// True when every mail backend package for the host PM is present.
+/// EL hosts often ship Postfix as `postfix3` and Dovecot as `dovecot23`.
 pub fn email_packages_installed() -> bool {
     if package_manager().is_ok_and(|pm| pm == "dnf") {
-        rpm_or_dpkg_all_installed(DNF_MAIL_PKGS)
+        dnf_mail_stack_present()
     } else {
         rpm_or_dpkg_all_installed(APT_MAIL_PKGS)
     }
@@ -86,7 +98,15 @@ pub fn mail_backend_ready_fast() -> bool {
 pub fn start_email_stack() -> Result<String, String> {
     invalidate_mail_stack_cache();
     if !email_packages_installed() {
-        install_packages_dnf_or_apt(DNF_MAIL_PKGS, APT_MAIL_PKGS)?;
+        if let Err(err) = install_packages_dnf_or_apt(DNF_MAIL_PKGS, APT_MAIL_PKGS) {
+            // Existing postfix3/dovecot23 stacks must still receive config and mail TLS heal.
+            if !dnf_mail_stack_present()
+                && !(Path::new("/usr/sbin/postfix").is_file()
+                    && Path::new("/usr/sbin/dovecot").is_file())
+            {
+                return Err(err);
+            }
+        }
     }
     apply_local_mail_configuration()?;
     // Prefer real panel/site domains in Mail Client Configuration over your-domain.example.
@@ -109,7 +129,7 @@ pub fn start_email_stack() -> Result<String, String> {
         );
     }
     enable_now(&["dovecot"])?;
-    // CyberPanel-style preflight: validate before reload; abort reload on hard failure.
+    // Preflight: validate before reload; abort reload on hard failure.
     let reload = crate::mail_light_heal::reload_mail_services_validated();
     if !reload.validate_ok() {
         return Err(format!(

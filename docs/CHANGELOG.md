@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Webmail admin SSO left Auth false after a valid panel owner session**: Current webmail admin sessions are JSON records (`start`, `last`, `fp`). The SSO hook stored a bare timestamp, so `adminSessionValid()` deleted the record and the admin page stayed on the login form even though the panel audited a successful owner-session sign-in. SSO now calls `newAdminSession()` (or writes the same JSON record) and hook version v4 re-applies on heal.
+- **Mailbox passwords overwritten on upgrade/heal**: Light email heal no longer rehashes live Dovecot SQL from registry plaintext when a passdb row already exists. Heal only inserts a missing row.
+- **Mail TLS client hostname mismatch**: Mail SSL heal writes Dovecot and Postfix SNI so the advertised mail hostname presents a matching certificate, and keeps an existing Let's Encrypt cert instead of replacing it with a self-signed fallback. Default `ssl_cert` rewrite no longer overwrites `local_name` SNI blocks, and heal replaces a stale SNI path when the mail hostname certificate exists.
+- **Webmail Login timed out under load**: OpenLiteSpeed webmail `maxConns` matches php-fpm (24). php-fpm keeps 24 children, 30s socket timeout, and a 90s request terminate timeout instead of healing back to 8/8.
 - **Tachyon VirusTotal attachment Check/Submit after tip-upgrade**: Webmail heal, Tachyon install, and post-version activate now ensure `MailMessageView.html` exposes the Knockout `messageView.attachment` plugin slot. Upstream 4.8.0 core templates may omit it, so package/tip upgrades that replace the template no longer wipe a one-off host patch. Idempotent, backs up under `/home/backup/cpn-tachyon-attachment-slot/` before the first edit, and is safe when VirusTotal is not installed.
 
 ## [1.4.15] - 03/12/2026

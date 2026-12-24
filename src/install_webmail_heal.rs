@@ -49,13 +49,21 @@ pub fn heal_webmail_loopback_config() -> Result<(), String> {
     let httpd = Path::new("/usr/local/lsws/conf/httpd_config.conf");
     if httpd.is_file() {
         let raw = std::fs::read_to_string(httpd).unwrap_or_default();
+        let vhconf = Path::new("/usr/local/lsws/conf/vhosts/CPNWebmail/vhconf.conf");
+        let vh_raw = std::fs::read_to_string(vhconf).unwrap_or_default();
+        // php-fpm may allow 24 children, but OLS maxConns=8 still queues Login until
+        // the browser reports "Request timed out".
+        let ols_undersized = vh_raw.contains("maxConns                8")
+            || (vhconf.is_file() && !vh_raw.contains("maxConns                24"));
         let needs_ols = port_changed
+            || ols_undersized
             || (raw.contains("listener CPNWebmailHttp")
                 && !raw.contains(&format!("127.0.0.1:{port}")));
         if needs_ols {
             configure_ols_proxy(docroot, port)?;
+            let ols_ctl = if port_changed { "restart" } else { "reload" };
             let _ = std::process::Command::new("/usr/local/lsws/bin/lswsctrl")
-                .arg("restart")
+                .arg(ols_ctl)
                 .status();
         }
     }
@@ -66,8 +74,11 @@ pub fn heal_webmail_loopback_config() -> Result<(), String> {
             let raw = std::fs::read_to_string(FPM_POOL).unwrap_or_default();
             // Under load, max_children=8 + socket_timeout=8 caused Tachyon Login
             // "Request timed out" while Dovecot bcrypt auth alone can take ~6s.
-            let pool_undersized =
-                raw.contains("pm.max_children = 8") || raw.contains("default_socket_timeout] = 8");
+            let pool_undersized = raw.contains("pm.max_children = 8")
+                || raw.contains("default_socket_timeout] = 8")
+                || !raw.contains("pm.max_children = 24")
+                || !raw.contains("default_socket_timeout] = 30")
+                || !raw.contains("request_terminate_timeout");
             if !raw.contains("/var/lib/cpn-webmail")
                 || !raw.contains("default_socket_timeout")
                 || !raw.contains(":/proc")
@@ -93,6 +104,7 @@ pub fn heal_webmail_loopback_config() -> Result<(), String> {
         let _ = crate::install_snappymail_repo::ensure_snappymail_repo_fallback(docroot);
         let _ = crate::install_snappymail_i18n::ensure_notification_count_placeholders();
         crate::install_selinux_mail::ensure_webmail_selinux();
+        let _ = crate::tachyon_admin_bridge_install::ensure_admin_bridge();
     } else if docroot.contains("roundcube") {
         let _ = crate::install_webmail_openpgp::ensure_webmail_openpgp_defaults();
     }
