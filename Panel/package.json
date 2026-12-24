@@ -10,7 +10,7 @@
     "lint:fix": "eslint --fix",
     "format": "npx --yes prettier@3.9.6 --write src scripts next.config.ts postcss.config.mjs eslint.config.mjs tsconfig.json",
     "format:check": "npx --yes prettier@3.9.6 --check src scripts next.config.ts postcss.config.mjs eslint.config.mjs tsconfig.json",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && node ./node_modules/@typescript/native/bin/tsc --noEmit",
     "auth-selftest": "node scripts/auth-selftest.mjs"
   },
   "dependencies": {
@@ -27,8 +27,10 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "@typescript-eslint/parser": "^8.75.0",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "@typescript/typescript6": "6.0.2",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
     "eslint": {
