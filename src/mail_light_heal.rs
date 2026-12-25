@@ -1,4 +1,4 @@
-//! CyberPanel-style **light** email heal for install and upgrade.
+//! Light email heal for install and upgrade.
 //!
 //! Safe, idempotent steps only (Email Start equivalent + webmail heal + config
 //! validate before reload + hosted map sync + soft Cloudflare DNS).
@@ -307,6 +307,11 @@ pub fn run_light_email_heal(context: &str) -> LightHealReport {
             }
         }
 
+        match crate::panel_ops_mail_ssl::ensure_mail_ssl_default() {
+            Ok(msg) => report.notes.push(msg),
+            Err(e) => report.notes.push(format!("mail SSL warning: {e}")),
+        }
+
         crate::mail_hosted_domains::sync_hosted_mail_delivery_logged(&format!(
             "light email heal ({context})"
         ));
@@ -322,6 +327,9 @@ pub fn run_light_email_heal(context: &str) -> LightHealReport {
                 .notes
                 .push(format!("mail registry import warning: {e}")),
         }
+        report
+            .notes
+            .push(crate::mail_auth_heal::reconcile_passdb_fail_soft());
 
         match crate::mail_home_layout::migrate_legacy_top_level_homes(false) {
             Ok(mig) => {

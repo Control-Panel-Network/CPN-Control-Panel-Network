@@ -56,7 +56,7 @@ pub fn ols_webmail_vhconf(docroot: &str) -> String {
          extprocessor cpnphp {{\n\
            type                    fcgi\n\
            address                 uds:///run/php-fpm/cpn-webmail.sock\n\
-           maxConns                8\n\
+           maxConns                24\n\
            initTimeout             60\n\
            retryTimeout            0\n\
            persistConn             1\n\
@@ -136,6 +136,11 @@ mod tests {
         let vh = ols_webmail_vhconf("/opt/cpn-webmail/snappymail");
         assert!(vh.contains("context /data/") && vh.contains("deny                  *"));
         assert!(vh.contains("RewriteRule ^/(data|temp|logs|config)(/.*)?$ - [F,L]"));
+        assert!(
+            vh.contains("maxConns                24"),
+            "OLS webmail must allow the same concurrency as php-fpm max_children"
+        );
+        assert!(!vh.contains("maxConns                8"));
         let listener = ols_webmail_listener_block(8088);
         assert!(listener.contains("127.0.0.1:8088"));
         assert!(SNAPPYMAIL_DATA_DIR.starts_with("/var/lib/"));

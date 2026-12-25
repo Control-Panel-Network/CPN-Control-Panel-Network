@@ -103,13 +103,22 @@ pub fn resolve_mail_ssl_hostname() -> Option<String> {
     }
     let _ = seed_mail_onboarding_hostname_if_empty();
     let onboarding = load_mail_onboarding();
-    if onboarding.hostname.trim().is_empty() {
-        return None;
+    if !onboarding.hostname.trim().is_empty() {
+        let host = preferred_mail_service_hostname(onboarding.hostname.trim());
+        cfg.hostname = host.clone();
+        let _ = save_mail_ssl_config(cfg);
+        return Some(host);
     }
-    let host = preferred_mail_service_hostname(onboarding.hostname.trim());
-    cfg.hostname = host.clone();
-    let _ = save_mail_ssl_config(cfg);
-    Some(host)
+    let fallback = crate::panel_ops_mail_onboarding::mail_client_fallback_domains()
+        .into_iter()
+        .next()
+        .map(|d| preferred_mail_service_hostname(&d));
+    if let Some(host) = fallback {
+        cfg.hostname = host.clone();
+        let _ = save_mail_ssl_config(cfg);
+        return Some(host);
+    }
+    None
 }
 
 fn le_live_paths(hostname: &str) -> (PathBuf, PathBuf) {
@@ -195,7 +204,90 @@ pub fn ensure_ols_mail_hostname_acme_map(hostname: &str) -> Result<bool, String>
     Ok(true)
 }
 
+fn dovecot_conf_includes_conf_d() -> bool {
+    fs::read_to_string("/etc/dovecot/dovecot.conf")
+        .map(|raw| {
+            raw.lines().any(|line| {
+                let t = line.trim_start();
+                t.starts_with("!include") && t.contains("conf.d")
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn upsert_dovecot_ssl_lines(path: &Path, cert_s: &str, key_s: &str) -> Result<(), String> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(path).unwrap_or_default();
+    let is_main = path.ends_with("dovecot.conf");
+    let has_top_level = crate::panel_ops_mail_ssl_sni::dovecot_has_top_level_ssl(&raw);
+    if is_main && !has_top_level {
+        return Ok(());
+    }
+    let body =
+        crate::panel_ops_mail_ssl_sni::rewrite_dovecot_default_ssl(&raw, cert_s, key_s, !is_main);
+    fs::write(path, body).map_err(|e| format!("Cannot update {}: {e}", path.display()))
+}
+
+fn retarget_symlink_if_link(path: &str, target: &str) {
+    let p = Path::new(path);
+    let Ok(meta) = fs::symlink_metadata(p) else {
+        return;
+    };
+    if !meta.file_type().is_symlink() {
+        return;
+    }
+    let _ = fs::remove_file(p);
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(target, p);
+    }
+}
+
+fn upsert_dovecot_sni(hostname: &str, cert_s: &str, key_s: &str) -> Result<(), String> {
+    if dovecot_conf_includes_conf_d() {
+        let path = Path::new("/etc/dovecot/conf.d/99-cpn-mail-sni.conf");
+        let mut body =
+            String::from("# Managed by CPN: SNI certificates for mail client hostnames.\n");
+        if path.is_file() {
+            body = fs::read_to_string(path).unwrap_or(body);
+        }
+        let next =
+            crate::panel_ops_mail_ssl_sni::upsert_local_name_block(&body, hostname, cert_s, key_s);
+        return fs::write(path, next).map_err(|e| format!("Cannot write Dovecot SNI conf: {e}"));
+    }
+    let path = Path::new("/etc/dovecot/dovecot.conf");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(path).unwrap_or_default();
+    let next =
+        crate::panel_ops_mail_ssl_sni::upsert_local_name_block(&raw, hostname, cert_s, key_s);
+    fs::write(path, next).map_err(|e| format!("Cannot update dovecot.conf SNI: {e}"))
+}
+
+fn apply_postfix_sni_map(entries: &[(String, String, String)]) -> Result<(), String> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let map_path = "/etc/postfix/cpn-sni";
+    let mut body = String::new();
+    for (host, key, cert) in entries {
+        body.push_str(&format!("{host} {key} {cert}\n"));
+    }
+    fs::write(map_path, body).map_err(|e| format!("Cannot write Postfix SNI map: {e}"))?;
+    let _ = Command::new("postmap")
+        .args(["-F", &format!("hash:{map_path}")])
+        .status();
+    let _ = Command::new("postconf")
+        .args(["-e", &format!("tls_server_sni_maps=hash:{map_path}")])
+        .status();
+    Ok(())
+}
+
 /// Point Postfix + Dovecot at the given certificate material.
+/// Also writes SNI so `mail.<apex>` and the apex hostname can present matching certs.
 pub fn apply_mail_tls_material(cert: &Path, key: &Path) -> Result<(), String> {
     if !cert.is_file() || !key.is_file() {
         return Err(format!(
@@ -206,46 +298,56 @@ pub fn apply_mail_tls_material(cert: &Path, key: &Path) -> Result<(), String> {
     }
     let cert_s = cert.display().to_string();
     let key_s = key.display().to_string();
-
-    let _ = Command::new("postconf")
-        .args(["-e", &format!("smtpd_tls_cert_file={cert_s}")])
-        .status();
-    let _ = Command::new("postconf")
-        .args(["-e", &format!("smtpd_tls_key_file={key_s}")])
-        .status();
-    let _ = Command::new("postfix").arg("reload").status();
-
-    let ssl_conf = Path::new("/etc/dovecot/conf.d/10-ssl.conf");
-    if ssl_conf.is_file() {
-        let raw = fs::read_to_string(ssl_conf).unwrap_or_default();
-        let mut lines: Vec<String> = Vec::new();
-        let mut saw_cert = false;
-        let mut saw_key = false;
-        for line in raw.lines() {
-            let t = line.trim_start();
-            if t.starts_with("ssl_cert ") || t.starts_with("ssl_cert=") {
-                lines.push(format!("ssl_cert = <{cert_s}"));
-                saw_cert = true;
-            } else if t.starts_with("ssl_key ") || t.starts_with("ssl_key=") {
-                lines.push(format!("ssl_key = <{key_s}"));
-                saw_key = true;
-            } else {
-                lines.push(line.to_string());
+    let mail_host = resolve_mail_ssl_hostname().unwrap_or_default();
+    // Keep the apex certificate as the default when it exists, and present the
+    // mail hostname certificate through SNI. Clients that omit SNI still match apex.
+    let mut default_cert = cert_s.clone();
+    let mut default_key = key_s.clone();
+    let mut sni_entries: Vec<(String, String, String)> = Vec::new();
+    if !mail_host.is_empty() {
+        sni_entries.push((mail_host.clone(), key_s.clone(), cert_s.clone()));
+        if let Some(apex) = mail_host.strip_prefix("mail.") {
+            let (apex_cert, apex_key) = le_live_paths(apex);
+            if apex_cert.is_file() && apex_key.is_file() {
+                default_cert = apex_cert.display().to_string();
+                default_key = apex_key.display().to_string();
+                sni_entries.push((apex.to_string(), default_key.clone(), default_cert.clone()));
             }
         }
-        if !saw_cert {
-            lines.push(format!("ssl_cert = <{cert_s}"));
-        }
-        if !saw_key {
-            lines.push(format!("ssl_key = <{key_s}"));
-        }
-        let body = if raw.ends_with('\n') {
-            format!("{}\n", lines.join("\n"))
-        } else {
-            lines.join("\n")
-        };
-        fs::write(ssl_conf, body).map_err(|e| format!("Cannot update Dovecot SSL conf: {e}"))?;
     }
+
+    let _ = Command::new("postconf")
+        .args(["-e", &format!("smtpd_tls_cert_file={default_cert}")])
+        .status();
+    let _ = Command::new("postconf")
+        .args(["-e", &format!("smtpd_tls_key_file={default_key}")])
+        .status();
+
+    upsert_dovecot_ssl_lines(
+        Path::new("/etc/dovecot/conf.d/10-ssl.conf"),
+        &default_cert,
+        &default_key,
+    )?;
+    upsert_dovecot_ssl_lines(
+        Path::new("/etc/dovecot/dovecot.conf"),
+        &default_cert,
+        &default_key,
+    )?;
+    retarget_symlink_if_link("/etc/dovecot/cert.pem", &default_cert);
+    retarget_symlink_if_link("/etc/dovecot/key.pem", &default_key);
+    retarget_symlink_if_link("/etc/pki/dovecot/certs/dovecot.pem", &default_cert);
+    retarget_symlink_if_link("/etc/pki/dovecot/private/dovecot.pem", &default_key);
+    // Apply SNI after the default ssl rewrite so mail hostname keeps its own cert.
+    if !mail_host.is_empty() {
+        upsert_dovecot_sni(&mail_host, &cert_s, &key_s)?;
+        if let Some(apex) = mail_host.strip_prefix("mail.")
+            && (default_cert.contains(apex) || Path::new(&default_cert).is_file())
+        {
+            upsert_dovecot_sni(apex, &default_cert, &default_key)?;
+        }
+    }
+    apply_postfix_sni_map(&sni_entries)?;
+    let _ = Command::new("postfix").arg("reload").status();
     let _ = Command::new("systemctl")
         .args(["reload", "dovecot"])
         .status();

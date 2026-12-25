@@ -42,7 +42,36 @@ pub fn master_cf_has_smtps(raw: &str) -> bool {
         })
 }
 
+fn postfix_tls_file_ready(path: &str) -> bool {
+    let path = path.trim();
+    !path.is_empty() && Path::new(path).is_file()
+}
+
+fn current_postfix_tls_paths() -> (String, String) {
+    let cert = StdCommand::new("postconf")
+        .args(["-h", "smtpd_tls_cert_file"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let key = StdCommand::new("postconf")
+        .args(["-h", "smtpd_tls_key_file"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    (cert, key)
+}
+
 pub fn ensure_postfix_tls_material() {
+    let (current_cert, current_key) = current_postfix_tls_paths();
+    // Keep an existing host/Let's Encrypt certificate. Self-signed material is
+    // only a fallback when Postfix has no usable cert/key yet.
+    if postfix_tls_file_ready(&current_cert) && postfix_tls_file_ready(&current_key) {
+        return;
+    }
     let cert = Path::new("/etc/pki/tls/certs/cpn-postfix.pem");
     let key = Path::new("/etc/pki/tls/private/cpn-postfix.key");
     if !cert.is_file() || !key.is_file() {

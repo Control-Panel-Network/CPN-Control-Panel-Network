@@ -14,7 +14,7 @@ pub const LOGOUT_BEGIN: &str = "// CPN-ADMIN-SSO-LOGOUT-BEGIN";
 pub const LOGOUT_END: &str = "// CPN-ADMIN-SSO-LOGOUT-END";
 
 pub const LOGIN_VERSION: &str = "v3";
-pub const SSO_VERSION: &str = "v3";
+pub const SSO_VERSION: &str = "v4";
 pub const LOGOUT_VERSION: &str = "v1";
 
 /// Injected at the top of `DoAdminLogin()` (tabs match upstream style).
@@ -110,7 +110,7 @@ pub const PHP_LOGIN_HOOK: &str = r##"		// CPN-ADMIN-BRIDGE-BEGIN v3
 "##;
 
 /// Injected in `AdminAppData()` right before the `Auth` flag is computed.
-pub const PHP_SSO_HOOK: &str = r##"		// CPN-ADMIN-SSO-BEGIN v3
+pub const PHP_SSO_HOOK: &str = r##"		// CPN-ADMIN-SSO-BEGIN v4
 		// Reuse a valid CPN panel OWNER session. The panel verifies the session cookie over
 		// loopback (owner only; users, resellers and ACL accounts are refused there). The Host header
 		// is not forwarded: this request arrives on the internal webmail listener, not the panel host.
@@ -175,12 +175,31 @@ pub const PHP_SSO_HOOK: &str = r##"		// CPN-ADMIN-SSO-BEGIN v3
 					}
 					$cpnSJson = \is_string($cpnSRaw) ? \json_decode($cpnSRaw, true) : null;
 					if (\is_array($cpnSJson) && true === ($cpnSJson['ok'] ?? false)) {
-						// Same token the form login issues. The login helper is private to the admin
-						// action class, and the object passed here can be the base action class.
+						// Same admin session record the form login stores. Current webmail
+						// adminSessionValid() requires JSON start/last/fp. A bare timestamp is
+						// deleted immediately, so the panel can accept SSO while Auth stays false.
+						// The login helper is private; newAdminSession() is the public equivalent.
 						// Cookies::set also updates $_COOKIE so IsAdminLoggined below sees Auth=true
 						// on this same AppData response (no extra page refresh).
-						$cpnSRand = \MailSo\Base\Utils::Sha1Rand();
-						if ($oActions->Cacher(null, true)->Set(KeyPathHelper::SessionAdminKey($cpnSRand), \time())) {
+						$cpnSRand = '';
+						if (\is_callable([$oActions, 'newAdminSession'])) {
+							$cpnSRand = (string) $oActions->newAdminSession();
+						} else {
+							$cpnSRand = \MailSo\Base\Utils::Sha1Rand();
+							$cpnSNow = \time();
+							$cpnSCfgObj = $oActions->Config();
+							$cpnSFp = \hash_hmac('sha256', \implode("\0", [
+								(string) $cpnSCfgObj->Get('security', 'admin_login', ''),
+								(string) $cpnSCfgObj->Get('security', 'admin_password', ''),
+								(string) $cpnSCfgObj->Get('security', 'admin_totp', ''),
+							]), \defined('APP_SALT') ? APP_SALT : '');
+							$cpnSRec = \json_encode(['start' => $cpnSNow, 'last' => $cpnSNow, 'fp' => $cpnSFp]);
+							if (!\is_string($cpnSRec) || !$oActions->Cacher(null, true)->Set(KeyPathHelper::SessionAdminKey($cpnSRand), $cpnSRec)) {
+								$cpnSRand = '';
+							}
+							unset($cpnSCfgObj, $cpnSFp, $cpnSRec, $cpnSNow);
+						}
+						if (\strlen($cpnSRand)) {
 							$cpnSTok = Utils::EncodeKeyValuesQ(array('token', $cpnSRand));
 							if ($cpnSTok) {
 								\Tachyon\Util\Cookies::set(self::$AUTH_ADMIN_TOKEN_KEY, $cpnSTok);
