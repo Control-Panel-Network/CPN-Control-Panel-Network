@@ -340,10 +340,10 @@ pub fn apply_mail_tls_material(cert: &Path, key: &Path) -> Result<(), String> {
     // Apply SNI after the default ssl rewrite so mail hostname keeps its own cert.
     if !mail_host.is_empty() {
         upsert_dovecot_sni(&mail_host, &cert_s, &key_s)?;
-        if let Some(apex) = mail_host.strip_prefix("mail.") {
-            if default_cert.contains(apex) || Path::new(&default_cert).is_file() {
-                upsert_dovecot_sni(apex, &default_cert, &default_key)?;
-            }
+        if let Some(apex) = mail_host.strip_prefix("mail.")
+            && (default_cert.contains(apex) || Path::new(&default_cert).is_file())
+        {
+            upsert_dovecot_sni(apex, &default_cert, &default_key)?;
         }
     }
     apply_postfix_sni_map(&sni_entries)?;

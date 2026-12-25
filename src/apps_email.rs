@@ -97,15 +97,15 @@ pub fn mail_backend_ready_fast() -> bool {
 /// Install missing packages, apply CPN mail config, enable postfix then dovecot.
 pub fn start_email_stack() -> Result<String, String> {
     invalidate_mail_stack_cache();
-    if !email_packages_installed() {
-        if let Err(err) = install_packages_dnf_or_apt(DNF_MAIL_PKGS, APT_MAIL_PKGS) {
-            // Existing postfix3/dovecot23 stacks must still receive config and mail TLS heal.
-            if !dnf_mail_stack_present()
-                && !(Path::new("/usr/sbin/postfix").is_file()
-                    && Path::new("/usr/sbin/dovecot").is_file())
-            {
-                return Err(err);
-            }
+    if !email_packages_installed()
+        && let Err(err) = install_packages_dnf_or_apt(DNF_MAIL_PKGS, APT_MAIL_PKGS)
+    {
+        // Existing postfix3/dovecot23 stacks must still receive config and mail TLS heal.
+        if !dnf_mail_stack_present()
+            && !(Path::new("/usr/sbin/postfix").is_file()
+                && Path::new("/usr/sbin/dovecot").is_file())
+        {
+            return Err(err);
         }
     }
     apply_local_mail_configuration()?;
