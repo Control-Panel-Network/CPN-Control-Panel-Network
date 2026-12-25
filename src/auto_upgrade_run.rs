@@ -45,6 +45,15 @@ fn is_root() -> bool {
     }
 }
 
+fn refresh_stack_if_applying(apply: bool) {
+    if !apply {
+        return;
+    }
+    for note in crate::upgrade_stack::refresh_managed_stack() {
+        upgrade_tip_log::log_tagged_main_only("auto_upgrade", "info", &note);
+    }
+}
+
 fn remember(cfg: &mut crate::auto_upgrade::AutoUpgradeConfig, ok: bool, msg: &str) {
     cfg.last_check_at = now_unix();
     cfg.last_check_ok = ok;
@@ -165,6 +174,7 @@ pub async fn run_auto_upgrade_check(
         );
         remember(&mut cfg, true, &msg);
         upgrade_tip_log::log_tagged_main_only("auto_upgrade", "info", &msg);
+        refresh_stack_if_applying(apply);
         return Ok(AutoUpgradeCheckReport {
             enabled: cfg.enabled,
             would_upgrade: false,
@@ -186,6 +196,7 @@ pub async fn run_auto_upgrade_check(
         );
         remember(&mut cfg, true, &msg);
         upgrade_tip_log::log_tagged_main_only("auto_upgrade", "info", &msg);
+        refresh_stack_if_applying(apply);
         return Ok(AutoUpgradeCheckReport {
             enabled: cfg.enabled,
             would_upgrade: false,
@@ -361,4 +372,19 @@ pub async fn spawn_auto_upgrade_worker(state: Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn auto_upgrade_refreshes_stack_when_no_cpn_release() {
+        let src = include_str!("auto_upgrade_run.rs");
+        assert!(src.contains("refresh_managed_stack()"));
+        let start = src
+            .find("No newer installable release")
+            .expect("up_to_date message");
+        let block = &src[start..start + 700];
+        assert!(block.contains("refresh_stack_if_applying(apply)"));
+        assert!(!src.contains('\u{2014}'));
+    }
 }

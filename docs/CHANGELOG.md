@@ -7,13 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Managed stack refresh on update paths**: Automatic updates, already-up-to-date Upgrade, tip-upgrade, and repair now refresh installed OpenLiteSpeed, lsphp, Remi/system PHP, and Remi parallel Apache PHP packages (ModSecurity follows the OpenLiteSpeed RPM). Package metadata is refreshed first. Failures stay warnings so a mirror blip does not undo a successful CPN update.
+- **OpenLiteSpeed PHP sockets**: New CPN vhosts write `uds://usr/local/lsws/extapp-sock/cpn-lsphp.sock` on OLS 1.9.5+. Upgrade and OLS heal rewrite leftover `uds://tmp/lshttpd/<name>` address lines and leave `/run/php-fpm/` sockets unchanged.
+
 ### Fixed
 
 - **Webmail admin SSO left Auth false after a valid panel owner session**: Current webmail admin sessions are JSON records (`start`, `last`, `fp`). The SSO hook stored a bare timestamp, so `adminSessionValid()` deleted the record and the admin page stayed on the login form even though the panel audited a successful owner-session sign-in. SSO now calls `newAdminSession()` (or writes the same JSON record) and hook version v4 re-applies on heal.
 - **Mailbox passwords overwritten on upgrade/heal**: Light email heal no longer rehashes live Dovecot SQL from registry plaintext when a passdb row already exists. Heal only inserts a missing row.
 - **Mail TLS client hostname mismatch**: Mail SSL heal writes Dovecot and Postfix SNI so the advertised mail hostname presents a matching certificate, and keeps an existing Let's Encrypt cert instead of replacing it with a self-signed fallback. Default `ssl_cert` rewrite no longer overwrites `local_name` SNI blocks, and heal replaces a stale SNI path when the mail hostname certificate exists.
 - **Webmail Login timed out under load**: OpenLiteSpeed webmail `maxConns` matches php-fpm (24). php-fpm keeps 24 children, 30s socket timeout, and a 90s request terminate timeout instead of healing back to 8/8.
-- **Tachyon VirusTotal attachment Check/Submit after tip-upgrade**: Webmail heal, Tachyon install, and post-version activate now ensure `MailMessageView.html` exposes the Knockout `messageView.attachment` plugin slot. Upstream 4.8.0 core templates may omit it, so package/tip upgrades that replace the template no longer wipe a one-off host patch. Idempotent, backs up under `/home/backup/cpn-tachyon-attachment-slot/` before the first edit, and is safe when VirusTotal is not installed.
+
+## [1.4.17] - 17/12/2026
+
+Patch release after v1.4.16. ACME/Let's Encrypt renewal heals (certbot, OLS vhost paths, lineage repair), Cloudflare API Settings sub-tabs, paid seasonal theme unlocks, Tachyon attachment plugin slot heal plus VirusTotal catalog 1.0.1, MFA sign-in destination and false expired-session flash fixes, tip upgrade verify by commit SHA, host-mail DNS legacy cleanup, and dependency security bumps.
+
+### Added
+
+- **Cloudflare API Settings sub-tabs**: Clearer Cloudflare DNS/API settings layout with Test Connection available per tab and an OAuth-oriented connect flow (#842 / #843).
+- **Paid seasonal theme unlocks**: Instance-bound unlocks for paid themes and seasonal animations (#871).
+
+### Fixed
+
+- **ACME renewal and OLS webroot heals**: Certbot heal on site ready, normalize ACME vhost challenge paths away from stale Example/html and legacy no-slash contexts, and repair corrupt Let's Encrypt lineages so renewals stay Cloudflare-compatible (#878 / #895).
+- **Tachyon VirusTotal attachment Check/Submit after tip-upgrade**: Webmail heal, Tachyon install, and post-version activate now ensure `MailMessageView.html` exposes the Knockout `messageView.attachment` plugin slot. Upstream 4.8.0 core templates may omit it, so package/tip upgrades that replace the template no longer wipe a one-off host patch. Idempotent, backs up under `/home/backup/cpn-tachyon-attachment-slot/` before the first edit, and is safe when VirusTotal is not installed (#872).
+- **Tachyon VirusTotal catalog 1.0.1**: Panel package catalog points at `virustotal-1.0.1.tgz` so Store/heal installs pick up the fixed package (#897).
+- **MFA / passkey sign-in**: Honor the shared sign-in destination after MFA, and never flash a hard session-expired error after a successful 2FA or passkey sign-in (#852).
+- **Tip source verify**: Tip-from-source / ahead-of-package upgrades verify success by stamped tip/commit SHA instead of failing solely on `rpm -V` drift vs an older release RPM (#848).
+- **Cloudflare settings save redirect**: Sync settings save returns to the expected Cloudflare settings view (#844).
+- **Host-mail DNS legacy cleanup**: Extend cleanup for legacy mail DNS row shapes (#846).
+- **Theme instance secret tests**: Use a literal array length in the instance secret test so the suite stays Clippy-clean (#898).
+- **MFA enroll-url CodeQL cleartext-logging**: Clear CodeQL cleartext-logging alert on `cpn mfa enroll-url` (#850).
+- **Dependency security bumps**: lettre/p521 rustsec advisories, actix-web, webauthn-rs, and related Panel/installer-ui Dependabot updates on `stable`.
+
+## [1.4.16] - 03/12/2026
+
+Patch release after v1.4.15. Release binary embed / build-SHA gating, RPM `--replacepkgs` heal when NEVRA matches but on-disk ELF semver drifts, and tip package fallback that records the release package version.
+
+### Fixed
+
+- **Release binary version drift and tip package fallback**: Release CI verifies that built `cpn-installer` / `cpn` ELFs embed exactly one `CPN-Installer/{Cargo.toml version}` user-agent string and (on tag builds) a readable `CPN_BUILD_SHA` for the tagged commit; RPM/DEB packaging writes `.cpn-git-sha` and exports `CPN_GIT_SHA` before `cargo build`. Package apply runs `rpm --replacepkgs` when NEVRA already matches but the on-disk ELF semver diverges, then refuses success if `--version` / embed still mismatches the release. Tip fallback records the release package version (not tip Cargo.toml alone) and falls back to source when embed checks fail.
 
 ## [1.4.15] - 03/12/2026
 

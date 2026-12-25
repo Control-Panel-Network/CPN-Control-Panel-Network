@@ -355,17 +355,17 @@
         "author": "master3395",
         "category": "Security",
         "description": "Check attachments and links on VirusTotal. Works without an API key via GUI links; optional free public API key for inline results. Get key: https://www.virustotal.com/gui/my-apikey",
-        "file": "https://github.com/Control-Panel-Network/CPN-Plugins/raw/main/tachyonVirusTotal/packages/virustotal-1.0.0.tgz",
+        "file": "https://github.com/Control-Panel-Network/CPN-Plugins/raw/main/tachyonVirusTotal/packages/virustotal-1.0.1.tgz",
         "id": "virustotal",
         "license": "AGPL-3.0",
         "name": "VirusTotal",
         "pgp_sig": "",
-        "release": "2026-11-24",
+        "release": "2026-12-01",
         "required": "4.7.0",
-        "sha": "16b94eff52ef92d893d8268205e4f107b5c00998",
+        "sha": "94b2c1e8624dcce14a78e9573e04201bf9f3ac92",
         "type": "plugin",
         "url": "https://github.com/Control-Panel-Network/CPN-Plugins",
-        "version": "1.0.0"
+        "version": "1.0.1"
     },
     {
         "author": "PhieF",

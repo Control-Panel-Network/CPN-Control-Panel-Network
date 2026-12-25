@@ -51,7 +51,7 @@ export function InstallPathScreen({
               <strong>{panel.name}</strong>{" "}
               <span className="text-[#667085]">
                 (id={panel.id}, tier={panel.tier}
-                {panel.website_count > 0
+                {(panel.website_count ?? 0) > 0
                   ? `, sites: ${panel.website_count}`
                   : ""}
                 )
