@@ -74,6 +74,8 @@ fn ols_vhconf(
     let denies = ols_sensitive_denies(docroot);
     let rewrite = ols_sensitive_rewrite_rules();
     let acme = ols_site_acme_challenge_context(docroot);
+    let sock_addr =
+        crate::ols_socket_path::ols_php_socket_address(crate::ols_socket_path::CPN_LSPHP_SOCK);
     format!(
         "# CPN-managed vhconf (site logging outside docroot + public path denies)\n\
          docRoot                   {docroot}/\n\
@@ -97,7 +99,7 @@ fn ols_vhconf(
          }}\n\
          extprocessor lsphp {{\n\
            type                    lsapi\n\
-           address                 uds://tmp/lshttpd/cpn-lsphp.sock\n\
+           address                 {sock_addr}\n\
            maxConns                {children}\n\
            env                     LSAPI_CHILDREN={children}\n\
            initTimeout             60\n\
@@ -135,6 +137,7 @@ fn ols_vhconf(
         denies = denies,
         acme = acme,
         rewrite = rewrite,
+        sock_addr = sock_addr,
     )
 }
 

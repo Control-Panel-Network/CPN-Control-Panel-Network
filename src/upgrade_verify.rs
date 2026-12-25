@@ -685,6 +685,15 @@ pub fn verify_after_upgrade(
             );
         }
     }
+    let sock_heal = crate::ols_socket_path::heal_ols_socket_paths_logged();
+    eprintln!("cpn-installer: upgrade verify: {sock_heal}");
+    push(
+        &mut report,
+        "openlitespeed.socket_paths",
+        true,
+        sock_heal.chars().take(500).collect::<String>(),
+        false,
+    );
     let ols_stability =
         crate::ols_stability_heal::run_ols_stability_heal_logged("post-upgrade verify");
     let ols_detail = format!(
@@ -817,5 +826,12 @@ mod tests {
         assert!(LOGIN_WAIT_ATTEMPTS >= 15);
         assert!(LOGIN_WAIT_SLEEP_SECS >= 1);
         assert!(LOGIN_WAIT_ATTEMPTS as u64 * LOGIN_WAIT_SLEEP_SECS >= 30);
+    }
+
+    #[test]
+    fn post_upgrade_verify_heals_ols_socket_paths() {
+        let src = include_str!("upgrade_verify.rs");
+        assert!(src.contains("heal_ols_socket_paths_logged()"));
+        assert!(src.contains("openlitespeed.socket_paths"));
     }
 }

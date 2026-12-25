@@ -163,6 +163,22 @@ pub(crate) async fn run_tip_maintenance(
 
     post_install_cleanup(&state).await;
 
+    if matches!(
+        request.action,
+        MaintenanceAction::Upgrade | MaintenanceAction::Repair
+    ) {
+        state
+            .progress(
+                "installing",
+                88,
+                "Refreshing CPN-managed stack packages (MariaDB/OLS/PHP when present)",
+            )
+            .await;
+        for note in crate::upgrade_stack::refresh_managed_stack() {
+            state.log(note, "info");
+        }
+    }
+
     if matches!(request.action, MaintenanceAction::Upgrade) && request.bypass_docker {
         state
             .progress("installing", 90, "Refreshing CPN-managed Docker (--bypass)")
@@ -266,6 +282,7 @@ mod tests {
         let src = include_str!("upgrade_tip_run.rs");
         assert!(src.contains("finish_session_ok(&message, restart_scheduled)"));
         assert!(src.contains("post_install_cleanup(&state)"));
+        assert!(src.contains("refresh_managed_stack()"));
         assert!(src.contains("AfterSourceTip"));
         assert!(src.contains("verify_tip_source_after_install"));
         assert!(!src.contains('\u{2014}'));

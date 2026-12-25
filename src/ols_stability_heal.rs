@@ -585,9 +585,11 @@ pub fn run_ols_stability_heal_logged(caller: &str) -> OlsStabilitySummary {
     let lsapi = heal_all_site_lsapi_pools().unwrap_or_else(|e| e);
     let distress = remediate_ols_distress_if_needed(false).unwrap_or_else(|e| e);
     let timer = ensure_ols_stability_timer().unwrap_or_else(|e| e);
+    let sockets = crate::ols_socket_path::heal_ols_socket_paths_logged();
     crate::upgrade_tip_log::log_tagged_main_only("ols-stability", "info", caller);
     crate::upgrade_tip_log::log_tagged_main_only("ols-stability", "info", &lsapi);
     crate::upgrade_tip_log::log_tagged_main_only("ols-stability", "info", &distress);
+    crate::upgrade_tip_log::log_tagged_main_only("ols-stability", "info", &sockets);
     OlsStabilitySummary {
         lsapi_heal: lsapi,
         distress,
