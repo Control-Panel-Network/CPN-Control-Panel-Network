@@ -7,7 +7,7 @@ fn hooks_are_injected_in_the_right_functions_only_once() {
     let (out, outcome) = patched_source(SAMPLE).expect("supported");
     assert_eq!(outcome, PatchOutcome::Patched);
     assert!(out.contains("CPN-ADMIN-BRIDGE-BEGIN v3"));
-    assert!(out.contains("CPN-ADMIN-SSO-BEGIN v3"));
+    assert!(out.contains("CPN-ADMIN-SSO-BEGIN v4"));
     assert!(out.contains("CPN-ADMIN-SSO-LOGOUT-BEGIN v1"));
     assert!(out.contains("/api/internal/tachyon-admin/verify"));
     assert!(out.contains("/api/internal/tachyon-admin/session"));
@@ -102,6 +102,10 @@ fn sso_hook_is_owner_session_only_and_fail_closed() {
     assert!(!hook.contains("setAdminAuthToken"));
     assert!(!hook.contains("instanceof self"));
     assert!(hook.contains("SessionAdminKey"));
+    assert!(hook.contains("newAdminSession"));
+    assert!(hook.contains("'start'"));
+    assert!(hook.contains("'fp'"));
+    assert!(!hook.contains("SessionAdminKey($cpnSRand), \\time()"));
     assert!(hook.contains("Cookie: "));
     assert!(hook.contains("catch (\\Throwable"));
     assert!(!hook.contains("error_log"));
@@ -171,7 +175,7 @@ fn webmail_only_update_is_detected_and_hooks_are_restored() {
     assert_eq!(outcome, PatchOutcome::Patched);
     std::fs::write(&found[1], &fixed).unwrap();
     assert!(!file_needs_heal(&fixed));
-    for hook in ["BRIDGE-BEGIN v3", "SSO-BEGIN v3", "SSO-LOGOUT-BEGIN v1"] {
+    for hook in ["BRIDGE-BEGIN v3", "SSO-BEGIN v4", "SSO-LOGOUT-BEGIN v1"] {
         assert!(fixed.contains(hook), "{hook} missing after re-apply");
     }
     // Unsupported layouts never trigger an endless heal loop.
