@@ -400,6 +400,7 @@ pub(crate) fn write_php_fpm_pool(docroot: &str) -> Result<(), String> {
          security.limit_extensions = .php\n\
          php_admin_value[open_basedir] = {open_basedir}\n\
          php_admin_value[default_socket_timeout] = 30\n\
+         request_terminate_timeout = 90s\n\
          php_admin_flag[allow_url_fopen] = off\n"
     );
     install_journal::write_file_tracked(STAGE, Path::new(FPM_POOL), &pool)?;

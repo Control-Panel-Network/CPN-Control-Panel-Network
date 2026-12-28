@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Managed stack refresh on update paths**: Automatic updates, already-up-to-date Upgrade, tip-upgrade, and repair now refresh installed OpenLiteSpeed, lsphp, Remi/system PHP, and Remi parallel Apache PHP packages (ModSecurity follows the OpenLiteSpeed RPM). Package metadata is refreshed first. Failures stay warnings so a mirror blip does not undo a successful CPN update.
 - **OpenLiteSpeed PHP sockets**: New CPN vhosts write `uds://usr/local/lsws/extapp-sock/cpn-lsphp.sock` on OLS 1.9.5+. Upgrade and OLS heal rewrite leftover `uds://tmp/lshttpd/<name>` address lines and leave `/run/php-fpm/` sockets unchanged.
 
+### Fixed
+
+- **Webmail admin SSO left Auth false after a valid panel owner session**: Current webmail admin sessions are JSON records (`start`, `last`, `fp`). The SSO hook stored a bare timestamp, so `adminSessionValid()` deleted the record and the admin page stayed on the login form even though the panel audited a successful owner-session sign-in. SSO now calls `newAdminSession()` (or writes the same JSON record) and hook version v4 re-applies on heal.
+- **Mailbox passwords overwritten on upgrade/heal**: Light email heal no longer rehashes live Dovecot SQL from registry plaintext when a passdb row already exists. Heal only inserts a missing row.
+- **Mail TLS client hostname mismatch**: Mail SSL heal writes Dovecot and Postfix SNI so the advertised mail hostname presents a matching certificate, and keeps an existing Let's Encrypt cert instead of replacing it with a self-signed fallback. Default `ssl_cert` rewrite no longer overwrites `local_name` SNI blocks, and heal replaces a stale SNI path when the mail hostname certificate exists.
+- **Webmail Login timed out under load**: OpenLiteSpeed webmail `maxConns` matches php-fpm (24). php-fpm keeps 24 children, 30s socket timeout, and a 90s request terminate timeout instead of healing back to 8/8.
+
 ## [1.4.17] - 17/12/2026
 
 Patch release after v1.4.16. ACME/Let's Encrypt renewal heals (certbot, OLS vhost paths, lineage repair), Cloudflare API Settings sub-tabs, paid seasonal theme unlocks, Tachyon attachment plugin slot heal plus VirusTotal catalog 1.0.1, MFA sign-in destination and false expired-session flash fixes, tip upgrade verify by commit SHA, host-mail DNS legacy cleanup, and dependency security bumps.

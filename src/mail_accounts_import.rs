@@ -91,15 +91,22 @@ pub fn import_legacy_mailboxes_into_registry() -> Result<MailImportSummary, Stri
     Ok(summary)
 }
 
-/// Dual-write known registry passwords into virtual-mail SQL (BLF-CRYPT, full address).
+/// Restore a missing live passdb row from a known registry password.
+/// Never overwrite an existing hash: upgrade/heal must keep the current mailbox password.
 fn sync_registry_passwords_to_virtual_sql() -> Result<usize, String> {
     if !virtual_sql_mail_active() {
         return Ok(0);
     }
     let mut synced = 0usize;
     for account in list_accounts() {
+        if account.is_deleted() {
+            continue;
+        }
         let secret = account.mailbox_password.trim();
         if secret.len() < 8 {
+            continue;
+        }
+        if live_passdb_has_mailbox(&account.address) {
             continue;
         }
         if crate::mail_legacy_sql::sync_password_to_virtual_sql(&account.address, secret).is_ok() {
@@ -107,6 +114,13 @@ fn sync_registry_passwords_to_virtual_sql() -> Result<usize, String> {
         }
     }
     Ok(synced)
+}
+
+fn live_passdb_has_mailbox(email: &str) -> bool {
+    if crate::panel_db::mail_ops::cpn_mail_active() {
+        return crate::panel_db::mail_ops::mailbox_exists(email).unwrap_or(false);
+    }
+    crate::mail_legacy_sql::virtual_sql_has_mailbox(email).unwrap_or(false)
 }
 
 fn account_from_legacy(row: &LegacyMailbox) -> MailAccount {
