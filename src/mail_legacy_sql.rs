@@ -91,7 +91,7 @@ fn e_users_table_sql(schema: &str) -> Option<String> {
     Some(format!("{}.e_users", quote_schema(schema)?))
 }
 
-fn detect_e_users_schema() -> Option<String> {
+pub(crate) fn detect_e_users_schema() -> Option<String> {
     if let Ok(raw) = fs::read_to_string(DOVECOT_SQL_CONF)
         && raw.to_ascii_lowercase().contains("e_users")
         && let Some(db) = parse_dovecot_dbname(&raw)

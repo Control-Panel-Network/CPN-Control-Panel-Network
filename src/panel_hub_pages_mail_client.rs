@@ -87,24 +87,24 @@ pub fn mail_client_config_html(domain: &str) -> String {
     <div style="background:var(--cpn-accent,#3b82f6);color:#fff;padding:8px 12px;font-weight:600;">POP3 Settings</div>
     <table class="data-table" style="width:100%;margin:0;"><tbody>
       <tr><td style="width:28%;">Server</td><td><code>{server}</code></td></tr>
-      <tr><td>Port</td><td>110 / 995 (SSL)</td></tr>
-      <tr><td>Security</td><td>STARTTLS</td></tr>
+      <tr><td>Port</td><td>995 (SSL)</td></tr>
+      <tr><td>Security</td><td>SSL/TLS</td></tr>
     </tbody></table>
   </div>
   <div class="mail-proto-block" style="margin-bottom:12px;">
     <div style="background:var(--cpn-accent,#3b82f6);color:#fff;padding:8px 12px;font-weight:600;">IMAP Settings</div>
     <table class="data-table" style="width:100%;margin:0;"><tbody>
       <tr><td style="width:28%;">Server</td><td><code>{server}</code></td></tr>
-      <tr><td>Port</td><td>143 / 993 (SSL)</td></tr>
-      <tr><td>Security</td><td>STARTTLS</td></tr>
+      <tr><td>Port</td><td>993 (SSL)</td></tr>
+      <tr><td>Security</td><td>SSL/TLS</td></tr>
     </tbody></table>
   </div>
   <div class="mail-proto-block" style="margin-bottom:12px;">
     <div style="background:var(--cpn-accent,#3b82f6);color:#fff;padding:8px 12px;font-weight:600;">SMTP Settings</div>
     <table class="data-table" style="width:100%;margin:0;"><tbody>
       <tr><td style="width:28%;">Server</td><td><code>{smtp}</code></td></tr>
-      <tr><td>Port</td><td>25 / 587 / 465 (SSL)</td></tr>
-      <tr><td>Security</td><td>STARTTLS</td></tr>
+      <tr><td>Port</td><td>587 (STARTTLS) / 465 (SSL)</td></tr>
+      <tr><td>Security</td><td>STARTTLS or SSL/TLS</td></tr>
     </tbody></table>
   </div>
   <div class="mail-proto-block">
